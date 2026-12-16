@@ -1,0 +1,7 @@
+{
+  "name": "مطعم الأندلس - Al-Andalous",
+  "description": "قائمة طعام تفاعلية وتجربة طلب سريعة ومميزة لمطعم الأندلس بديروط",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

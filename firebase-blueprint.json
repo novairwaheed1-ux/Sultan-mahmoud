@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Food and drink items served at Sultan Mahmud Syrian and Seafood Restaurant",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "defaultPrice": { "type": "number" },
+        "description": { "type": "string" },
+        "image": { "type": "string", "maxLength": 450000 },
+        "rating": { "type": "number" },
+        "calories": { "type": "number" },
+        "prepTime": { "type": "string" },
+        "discountPercent": { "type": "number" },
+        "available": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "orderCount": { "type": "number" },
+        "sizes": { "type": "array" }
+      },
+      "required": ["id", "name", "category", "defaultPrice", "image"]
+    },
+    "CategoryDoc": {
+      "title": "CategoryDoc",
+      "description": "Food categories with visual banners, sort order, visibility, and optional category discount",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "image": { "type": "string", "maxLength": 450000 },
+        "icon": { "type": "string" },
+        "sortOrder": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "discountPercent": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name", "image", "sortOrder", "visible"]
+    },
+    "OfferDoc": {
+      "title": "OfferDoc",
+      "description": "Promotional discount offers controlled from Admin Dashboard",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "discountPercent": { "type": "number" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "active": { "type": "boolean" },
+        "targetType": { "type": "string", "enum": ["all", "category", "items"] },
+        "categoryId": { "type": "string" },
+        "itemIds": { "type": "array" },
+        "bannerImage": { "type": "string", "maxLength": 450000 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "discountPercent", "active", "targetType"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Editable storefront content: Hero, Pickup, Contact info, and Footer text",
+      "type": "object",
+      "properties": {
+        "heroTitle": { "type": "string" },
+        "heroSubtitle": { "type": "string" },
+        "heroImage": { "type": "string", "maxLength": 450000 },
+        "heroOfferEnabled": { "type": "boolean" },
+        "heroOfferBadgeText": { "type": "string" },
+        "pickupTitle": { "type": "string" },
+        "pickupDescription": { "type": "string" },
+        "pickupTimeEstimate": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "secondaryPhone": { "type": "string" },
+        "whatsappPhone": { "type": "string" },
+        "address": { "type": "string" },
+        "workingHours": { "type": "string" },
+        "footerAbout": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["heroTitle", "contactPhone", "address"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer food orders (delivery or restaurant pickup) with encrypted PII envelopes",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "numericOrderNumber": { "type": "number" },
+        "userId": { "type": "string" },
+        "orderType": { "type": "string", "enum": ["delivery", "pickup"] },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "items": { "type": "array" },
+        "itemsCount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["received", "preparing", "on_the_way", "delivered", "cancelled"]
+        },
+        "paymentMethod": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "clientTimestamp": { "type": "number" },
+        "createdAtIso": { "type": "string" }
+      },
+      "required": ["orderNumber", "customerName", "phone", "address", "items", "grandTotal", "status"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified customer feedback and dish star rating",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 600 },
+        "dishId": { "type": "string" },
+        "dishName": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "customerName", "rating", "comment"]
+    },
+    "UserDoc": {
+      "title": "UserDoc",
+      "description": "Customer profile metadata and encrypted PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "provider": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid"]
+    },
+    "FavoriteDoc": {
+      "title": "FavoriteDoc",
+      "description": "User favorite menu item reference",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "addedAt": { "type": "string" }
+      },
+      "required": ["itemId", "addedAt"]
+    },
+    "KitchenStatus": {
+      "title": "KitchenStatus",
+      "description": "Live restaurant operations, capacity and delivery estimates",
+      "type": "object",
+      "properties": {
+        "isOpen": { "type": "boolean" },
+        "statusLabel": { "type": "string" },
+        "avgPrepMinutes": { "type": "number" },
+        "deliveryMinutes": { "type": "number" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" }
+      },
+      "required": ["isOpen", "avgPrepMinutes", "deliveryMinutes"]
+    }
+  },
+  "firestore": {
+    "/menu_items/{itemId}": {
+      "schema": "MenuItem",
+      "description": "Sultan Mahmud restaurant menu catalog"
+    },
+    "/categories/{categoryId}": {
+      "schema": "CategoryDoc",
+      "description": "Visual food categories with sort order and visibility"
+    },
+    "/offers/{offerId}": {
+      "schema": "OfferDoc",
+      "description": "Promotional discount campaigns"
+    },
+    "/settings/{settingId}": {
+      "schema": "SiteSettings",
+      "description": "Site content and contact configuration"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Customer orders collection"
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Authenticated customer reviews and star ratings"
+    },
+    "/users/{userId}": {
+      "schema": "UserDoc",
+      "description": "Customer profiles"
+    },
+    "/users/{userId}/favorites/{itemId}": {
+      "schema": "FavoriteDoc",
+      "description": "Per-user favorite menu items"
+    },
+    "/meta/{docId}": {
+      "schema": "KitchenStatus",
+      "description": "Real-time kitchen state and branch operational metrics"
+    }
+  }
+}

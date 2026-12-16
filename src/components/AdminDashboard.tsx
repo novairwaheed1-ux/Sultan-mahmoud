@@ -1,0 +1,2327 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  ShieldCheck,
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  RotateCcw,
+  LogOut,
+  X,
+  Check,
+  DollarSign,
+  UtensilsCrossed,
+  Layers,
+  Sparkles,
+  TrendingUp,
+  AlertTriangle,
+  Filter,
+  ClipboardList,
+  ChefHat,
+  Truck,
+  CheckCircle2,
+  Phone,
+  MapPin,
+  Radio,
+  LayoutDashboard,
+  Tag,
+  Settings,
+  Star,
+  Eye,
+  EyeOff,
+  Store,
+  Ban,
+  CheckSquare,
+  Calendar,
+  ArrowRight,
+  Upload,
+  Image as ImageIcon,
+} from 'lucide-react';
+import type { Category, MenuItem, Offer, OrderRecord, SiteSettings } from '../types';
+import { DEFAULT_CATEGORIES } from '../data/storeDefaults';
+import {
+  addMenuItem,
+  updateMenuItem,
+  deleteMenuItem,
+  resetMenuToOriginal,
+  ensureMenuSeededInFirestore,
+} from '../lib/menuDbService';
+import {
+  subscribeToAllOrders,
+  updateOrderStatusInFirestore,
+  getOptionalFirebaseToken,
+} from '../lib/dbService';
+import {
+  saveCategoryToFirestore,
+  deleteCategoryFromFirestore,
+  saveOfferToFirestore,
+  deleteOfferFromFirestore,
+  saveSiteSettingsToFirestore,
+  ensureCategoriesAndSettingsSeeded,
+} from '../lib/storefrontDbService';
+import { updateStoredOrderStatus } from '../utils/orderStorage';
+import { logoutAdmin, getAdminBearerToken } from '../utils/adminAuth';
+import { matchesArabicSearch } from '../utils/arabicSearch';
+import { isOfferCurrentlyValid } from '../utils/pricing';
+import { compressBannerImage } from '../utils/imageFilter';
+import { AdminDishModal } from './AdminDishModal';
+
+type AdminTab = 'overview' | 'menu' | 'categories' | 'offers' | 'orders' | 'settings';
+
+interface AdminDashboardProps {
+  isOpen: boolean;
+  menuItems: MenuItem[];
+  categories: Category[];
+  offers: Offer[];
+  settings: SiteSettings;
+  onClose: () => void;
+  onRefreshMenu: () => void;
+  embeddedMode?: boolean;
+}
+
+const CATEGORY_IMAGE_OPTIONS = [
+  { label: 'فراخ شواية', url: '/images/categories/grilled-chicken.webp' },
+  { label: 'فرايد شيكن وبروستد', url: '/images/categories/broasted.jpeg' },
+  { label: 'الشاورما السوري', url: '/images/categories/syrian.jpeg' },
+  { label: 'فتة الشاورما', url: '/images/categories/fatta.webp' },
+  { label: 'المشويات على الفحم', url: '/images/categories/grill.jpeg' },
+  { label: 'ساندوتشات غربي', url: '/images/categories/western-sandwiches.jpeg' },
+  { label: 'وجبات غربي', url: '/images/categories/western-meals.webp' },
+  { label: 'الكريب', url: '/images/categories/crepe.jpeg' },
+  { label: 'قنابل السلطان', url: '/images/categories/fateela.jpeg' },
+  { label: 'الإضافات والمقبلات', url: '/images/categories/additions.webp' },
+];
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  isOpen,
+  menuItems,
+  categories,
+  offers,
+  settings,
+  onClose,
+  onRefreshMenu,
+  embeddedMode = false,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [liveOrders, setLiveOrders] = useState<any[]>([]);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [orderSearchQuery, setOrderSearchQuery] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+
+  // Menu states
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [editingDish, setEditingDish] = useState<MenuItem | null>(null);
+  const [isDishModalOpen, setIsDishModalOpen] = useState(false);
+  const [deletingDishId, setDeletingDishId] = useState<string | null>(null);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const [notification, setNotification] = useState<{
+    message: string;
+    type: 'success' | 'info' | 'error';
+  } | null>(null);
+
+  const [inlinePriceId, setInlinePriceId] = useState<string | null>(null);
+  const [inlinePriceVal, setInlinePriceVal] = useState<number>(0);
+
+  const [minPriceFilter, setMinPriceFilter] = useState('');
+  const [maxPriceFilter, setMaxPriceFilter] = useState('');
+  const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'name' | 'rating'>('default');
+  const [sizeFilter, setSizeFilter] = useState<'all' | 'multiple' | 'single'>('all');
+  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'unavailable'>('all');
+  const [isAdvancedFilterOpen, setIsAdvancedFilterOpen] = useState(false);
+
+  // Category Form Modal State
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [catForm, setCatForm] = useState<Category>({
+    id: '',
+    name: '',
+    subtitle: '',
+    image: '/images/categories/syrian.jpeg',
+    icon: '/dishes/grill_chicken.webp',
+    sortOrder: 1,
+    visible: true,
+    discountPercent: 0,
+  });
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  // Offer Form Modal State
+  const [editingOffer, setEditingOffer] = useState<Offer | null>(null);
+  const [isOfferModalOpen, setIsOfferModalOpen] = useState(false);
+  const [offerForm, setOfferForm] = useState<Offer>({
+    id: '',
+    title: '',
+    description: '',
+    discountPercent: 10,
+    startDate: '',
+    endDate: '',
+    active: true,
+    targetType: 'all',
+    categoryId: null,
+    itemIds: [],
+    bannerImage: null,
+  });
+  const [offerItemSearch, setOfferItemSearch] = useState('');
+  const [isUploadingOfferImage, setIsUploadingOfferImage] = useState(false);
+  const [savingOffer, setSavingOffer] = useState(false);
+  const offerImageInputRef = React.useRef<HTMLInputElement>(null);
+
+  // Site Settings Form State
+  const [settingsForm, setSettingsForm] = useState<SiteSettings>(settings);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    setSettingsForm(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void ensureMenuSeededInFirestore(menuItems);
+    void ensureCategoriesAndSettingsSeeded();
+    const unsubscribe = subscribeToAllOrders((orders) => {
+      setLiveOrders(orders);
+    });
+    return () => unsubscribe();
+  }, [isOpen]);
+
+  const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
+    setNotification({ message, type });
+    setTimeout(() => {
+      setNotification(null);
+    }, 3200);
+  };
+
+  const syncPricingToServer = async (
+    nextMenu = menuItems,
+    nextCategories = categories,
+    nextOffers = offers,
+    nextSettings = settingsForm
+  ): Promise<boolean> => {
+    try {
+      const token = getAdminBearerToken() || (await getOptionalFirebaseToken());
+      if (!token) return false;
+      const res = await fetch('/api/admin/pricing-sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          menuItems: nextMenu,
+          categories: nextCategories,
+          offers: nextOffers,
+          settings: nextSettings,
+        }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  // Category Counts
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: menuItems.length };
+    menuItems.forEach((item) => {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    });
+    return counts;
+  }, [menuItems]);
+
+  const sortedCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.id !== 'all')
+        .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99)),
+    [categories]
+  );
+
+  // Overview KPI Stats
+  const overviewStats = useMemo(() => {
+    const validOrders = liveOrders.filter((o) => o.status !== 'cancelled');
+    const totalRevenue = validOrders.reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+    const activeOrdersCount = liveOrders.filter(
+      (o) => o.status !== 'delivered' && o.status !== 'cancelled'
+    ).length;
+    const deliveredOrdersCount = liveOrders.filter((o) => o.status === 'delivered').length;
+    const validOffersCount = offers.filter((o) => isOfferCurrentlyValid(o)).length;
+    const visibleCategoriesCount = sortedCategories.filter((c) => c.visible !== false).length;
+
+    // Top ordered dishes
+    const countsMap = new Map<string, { name: string; count: number; revenue: number }>();
+    for (const ord of validOrders) {
+      const items = Array.isArray(ord.items) ? ord.items : [];
+      for (const it of items) {
+        const key = it.menuItemId || it.name;
+        const qty = Number(it.quantity) || 1;
+        const lineRev = (Number(it.price) || 0) * qty;
+        const prev = countsMap.get(key) || { name: it.name || 'صنف', count: 0, revenue: 0 };
+        countsMap.set(key, {
+          name: prev.name,
+          count: prev.count + qty,
+          revenue: prev.revenue + lineRev,
+        });
+      }
+    }
+    const topDishes = Array.from(countsMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    return {
+      totalOrders: liveOrders.length,
+      totalRevenue,
+      activeOrdersCount,
+      deliveredOrdersCount,
+      validOffersCount,
+      visibleCategoriesCount,
+      topDishes,
+    };
+  }, [liveOrders, offers, sortedCategories]);
+
+  // Filtered Menu Items
+  const filteredItems = useMemo(() => {
+    let items = menuItems;
+
+    if (selectedCategory !== 'all') {
+      items = items.filter((item) => item.category === selectedCategory);
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim();
+      const numQ = parseFloat(q);
+      items = items.filter((item) => {
+        if (
+          !isNaN(numQ) &&
+          (item.defaultPrice === numQ || item.sizes.some((s) => s.price === numQ))
+        ) {
+          return true;
+        }
+        const combinedText = `${item.name} ${item.description || ''} ${item.category} ${item.sizes
+          .map((s) => s.name)
+          .join(' ')} ${item.id}`;
+        return matchesArabicSearch(q, combinedText);
+      });
+    }
+
+    const minP = parseFloat(minPriceFilter);
+    const maxP = parseFloat(maxPriceFilter);
+    if (!isNaN(minP) && minP > 0) {
+      items = items.filter((item) => item.defaultPrice >= minP);
+    }
+    if (!isNaN(maxP) && maxP > 0) {
+      items = items.filter((item) => item.defaultPrice <= maxP);
+    }
+
+    if (sizeFilter === 'multiple') {
+      items = items.filter((item) => Array.isArray(item.sizes) && item.sizes.length > 1);
+    } else if (sizeFilter === 'single') {
+      items = items.filter((item) => !Array.isArray(item.sizes) || item.sizes.length <= 1);
+    }
+
+    if (availabilityFilter === 'available') {
+      items = items.filter((item) => item.available !== false);
+    } else if (availabilityFilter === 'unavailable') {
+      items = items.filter((item) => item.available === false);
+    }
+
+    const sorted = [...items];
+    if (sortBy === 'price-asc') {
+      sorted.sort((a, b) => a.defaultPrice - b.defaultPrice);
+    } else if (sortBy === 'price-desc') {
+      sorted.sort((a, b) => b.defaultPrice - a.defaultPrice);
+    } else if (sortBy === 'name') {
+      sorted.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    } else if (sortBy === 'rating') {
+      sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    }
+
+    return sorted;
+  }, [
+    menuItems,
+    selectedCategory,
+    searchQuery,
+    minPriceFilter,
+    maxPriceFilter,
+    sizeFilter,
+    availabilityFilter,
+    sortBy,
+  ]);
+
+  // Filtered Orders
+  const filteredOrders = useMemo(() => {
+    let list = liveOrders;
+    if (orderStatusFilter !== 'all') {
+      list = list.filter((o) => (o.status || 'preparing') === orderStatusFilter);
+    }
+    if (orderSearchQuery.trim()) {
+      const q = orderSearchQuery.trim().toLowerCase();
+      list = list.filter((o) => {
+        const hay = `${o.orderNumber || ''} ${o.numericOrderNumber || ''} ${o.customerName || ''} ${o.phone || ''} ${o.address || ''}`.toLowerCase();
+        return hay.includes(q) || matchesArabicSearch(orderSearchQuery.trim(), hay);
+      });
+    }
+    return list;
+  }, [liveOrders, orderStatusFilter, orderSearchQuery]);
+
+  if (!isOpen) return null;
+
+  // Menu handlers
+  const handleSaveDish = async (dish: MenuItem) => {
+    const isEdit = menuItems.some((i) => i.id === dish.id);
+    const success = isEdit ? await updateMenuItem(dish) : await addMenuItem(dish);
+    const nextMenu = isEdit
+      ? menuItems.map((m) => (m.id === dish.id ? dish : m))
+      : [dish, ...menuItems];
+    const synced = await syncPricingToServer(nextMenu, categories, offers);
+    if (success || synced) {
+      showToast(
+        isEdit
+          ? `تم تحديث الصنف "${dish.name}" ونشره لجميع المتصفحات`
+          : `تمت إضافة الصنف "${dish.name}" ونشره لجميع المتصفحات`,
+        'success'
+      );
+      onRefreshMenu();
+    } else {
+      showToast('تعذر حفظ التعديل في قاعدة البيانات', 'error');
+    }
+  };
+
+  const handleToggleDishAvailability = async (dish: MenuItem) => {
+    const nextAvail = dish.available === false;
+    const updated: MenuItem = { ...dish, available: nextAvail };
+    const ok = await updateMenuItem(updated);
+    const nextMenu = menuItems.map((m) => (m.id === dish.id ? updated : m));
+    const synced = await syncPricingToServer(nextMenu, categories, offers);
+    if (ok || synced) {
+      showToast(
+        nextAvail ? `تم تفعيل توفر "${dish.name}"` : `تم إيقاف "${dish.name}" مؤقتاً`,
+        'info'
+      );
+      onRefreshMenu();
+    }
+  };
+
+  const handleToggleDishFeatured = async (dish: MenuItem) => {
+    const updated: MenuItem = { ...dish, isFeatured: !dish.isFeatured };
+    const ok = await updateMenuItem(updated);
+    const nextMenu = menuItems.map((m) => (m.id === dish.id ? updated : m));
+    const synced = await syncPricingToServer(nextMenu, categories, offers);
+    if (ok || synced) {
+      showToast(
+        updated.isFeatured
+          ? `تم تمييز "${dish.name}" في الواجهة`
+          : `تمت إزالة التمييز عن "${dish.name}"`,
+        'info'
+      );
+      onRefreshMenu();
+    }
+  };
+
+  const handleDeleteDish = async (id: string) => {
+    const item = menuItems.find((i) => i.id === id);
+    const success = await deleteMenuItem(id);
+    const nextMenu = menuItems.filter((m) => m.id !== id);
+    const synced = await syncPricingToServer(nextMenu, categories, offers);
+    if (success || synced) {
+      showToast(`تم حذف الصنف "${item?.name || ''}" وتحديث جميع المتصفحات`, 'info');
+      setDeletingDishId(null);
+      onRefreshMenu();
+    }
+  };
+
+  const handleQuickPriceSave = async (item: MenuItem) => {
+    if (inlinePriceVal <= 0 || inlinePriceVal === item.defaultPrice) {
+      setInlinePriceId(null);
+      return;
+    }
+    const updated: MenuItem = {
+      ...item,
+      defaultPrice: inlinePriceVal,
+      sizes: item.sizes.map((s) => ({
+        ...s,
+        price: Math.round((s.price / item.defaultPrice) * inlinePriceVal) || inlinePriceVal,
+      })),
+    };
+    await updateMenuItem(updated);
+    setInlinePriceId(null);
+    const nextMenu = menuItems.map((m) => (m.id === item.id ? updated : m));
+    await syncPricingToServer(nextMenu, categories, offers);
+    showToast(`تم تعديل سعر "${item.name}" إلى ${inlinePriceVal} ج.م للجميع`, 'success');
+    onRefreshMenu();
+  };
+
+  const handleResetMenu = async () => {
+    const original = await resetMenuToOriginal();
+    setIsResetConfirmOpen(false);
+    await syncPricingToServer(original, categories, offers);
+    showToast('تمت استعادة قائمة أصناف مطعم السلطان محمود الأصلية بالكامل', 'success');
+    onRefreshMenu();
+  };
+
+  // Category handlers
+  const openCreateCategory = () => {
+    setEditingCategory(null);
+    setCatForm({
+      id: '',
+      name: '',
+      subtitle: '',
+      image: '/images/categories/syrian.jpeg',
+      icon: '/dishes/grill_chicken.webp',
+      sortOrder: sortedCategories.length + 1,
+      visible: true,
+      discountPercent: 0,
+    });
+    setIsCategoryModalOpen(true);
+  };
+
+  const openEditCategory = (cat: Category) => {
+    setEditingCategory(cat);
+    setCatForm({
+      ...cat,
+      subtitle: cat.subtitle || '',
+      image: cat.image || '/images/categories/syrian.jpeg',
+      sortOrder: cat.sortOrder ?? 1,
+      visible: cat.visible !== false,
+      discountPercent: cat.discountPercent ?? 0,
+    });
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catForm.name.trim()) return;
+    setSavingCategory(true);
+    try {
+      const catId =
+        editingCategory?.id ||
+        catForm.id.trim() ||
+        `cat-${Date.now().toString(36)}`;
+      const payload: Category = {
+        ...catForm,
+        id: catId,
+        name: catForm.name.trim(),
+        subtitle: (catForm.subtitle || '').trim(),
+        sortOrder: Number(catForm.sortOrder || 1),
+        visible: catForm.visible !== false,
+        discountPercent: Math.max(0, Math.min(90, Number(catForm.discountPercent) || 0)),
+      };
+      await saveCategoryToFirestore(payload);
+      const nextCats = editingCategory
+        ? categories.map((c) => (c.id === catId ? payload : c))
+        : [...categories, payload];
+      await syncPricingToServer(menuItems, nextCats, offers);
+      setIsCategoryModalOpen(false);
+      showToast(`تم حفظ التصنيف "${payload.name}" ومزامنته مع جميع المتصفحات`, 'success');
+    } catch {
+      showToast('تعذر حفظ التصنيف في قاعدة البيانات', 'error');
+    } finally {
+      setSavingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: Category) => {
+    try {
+      await deleteCategoryFromFirestore(cat.id);
+      const nextCats = categories.filter((c) => c.id !== cat.id);
+      await syncPricingToServer(menuItems, nextCats, offers);
+      showToast(`تم حذف التصنيف "${cat.name}"`, 'info');
+    } catch {
+      showToast('تعذر حذف التصنيف', 'error');
+    }
+  };
+
+  const handleSeedDefaultCategories = async () => {
+    try {
+      await Promise.all(DEFAULT_CATEGORIES.map((c) => saveCategoryToFirestore(c)));
+      await syncPricingToServer(menuItems, DEFAULT_CATEGORIES, offers);
+      showToast('تمت مزامنة كافة التصنيفات الافتراضية في قاعدة البيانات', 'success');
+    } catch {
+      showToast('تعذر مزامنة التصنيفات الافتراضية', 'error');
+    }
+  };
+
+  // Offer handlers
+  const openCreateOffer = () => {
+    setEditingOffer(null);
+    setOfferForm({
+      id: '',
+      title: '',
+      description: '',
+      discountPercent: 10,
+      startDate: '',
+      endDate: '',
+      active: true,
+      targetType: 'all',
+      categoryId: sortedCategories[0]?.id || 'grilled-chicken',
+      itemIds: [],
+      bannerImage: null,
+    });
+    setOfferItemSearch('');
+    setIsOfferModalOpen(true);
+  };
+
+  const openEditOffer = (offer: Offer) => {
+    setEditingOffer(offer);
+    setOfferForm({
+      ...offer,
+      categoryId: offer.categoryId || sortedCategories[0]?.id || 'grilled-chicken',
+      itemIds: Array.isArray(offer.itemIds) ? offer.itemIds : [],
+      bannerImage: offer.bannerImage || null,
+    });
+    setOfferItemSearch('');
+    setIsOfferModalOpen(true);
+  };
+
+  const handleOfferBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingOfferImage(true);
+    try {
+      const compressedDataUrl = await compressBannerImage(file);
+      setOfferForm((p) => ({ ...p, bannerImage: compressedDataUrl }));
+    } catch {
+      showToast('تعذر قراءة أو ضغط صورة العرض المختارة', 'error');
+    } finally {
+      setIsUploadingOfferImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveOffer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offerForm.title.trim()) return;
+    setSavingOffer(true);
+    try {
+      const offerId = editingOffer?.id || `offer-${Date.now().toString(36)}`;
+      const payload: Offer = {
+        ...offerForm,
+        id: offerId,
+        title: offerForm.title.trim(),
+        description: (offerForm.description || '').trim(),
+        discountPercent: Math.max(1, Math.min(90, Number(offerForm.discountPercent) || 10)),
+        categoryId: offerForm.targetType === 'category' ? offerForm.categoryId || null : null,
+        itemIds: offerForm.targetType === 'items' ? offerForm.itemIds || [] : [],
+        bannerImage: offerForm.bannerImage ? offerForm.bannerImage.trim() : null,
+      };
+      await saveOfferToFirestore(payload);
+      const nextOffers = editingOffer
+        ? offers.map((o) => (o.id === offerId ? payload : o))
+        : [...offers, payload];
+      await syncPricingToServer(menuItems, categories, nextOffers);
+      setIsOfferModalOpen(false);
+      showToast(`تم حفظ العرض "${payload.title}" ونشره لجميع المتصفحات`, 'success');
+    } catch {
+      showToast('تعذر حفظ العرض في قاعدة البيانات', 'error');
+    } finally {
+      setSavingOffer(false);
+    }
+  };
+
+  const handleDeleteOffer = async (offer: Offer) => {
+    try {
+      await deleteOfferFromFirestore(offer.id);
+      const nextOffers = offers.filter((o) => o.id !== offer.id);
+      await syncPricingToServer(menuItems, categories, nextOffers);
+      showToast(`تم حذف العرض "${offer.title}"`, 'info');
+    } catch {
+      showToast('تعذر حذف العرض', 'error');
+    }
+  };
+
+  // Site Settings Handler
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      await saveSiteSettingsToFirestore(settingsForm);
+      await syncPricingToServer(menuItems, categories, offers, settingsForm);
+      showToast('تم حفظ إعدادات ومحتوى الموقع ونشرها لجميع المتصفحات', 'success');
+    } catch {
+      showToast('تعذر حفظ إعدادات الموقع', 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleLogout = () => {
+    logoutAdmin();
+    onClose();
+  };
+
+  const tabsMeta: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'overview', label: 'نظرة عامة', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'orders', label: 'الطلبات', icon: <ClipboardList className="w-4 h-4" />, badge: overviewStats.activeOrdersCount },
+    { id: 'menu', label: 'المنتجات', icon: <UtensilsCrossed className="w-4 h-4" />, badge: menuItems.length },
+    { id: 'categories', label: 'التصنيفات', icon: <Layers className="w-4 h-4" />, badge: sortedCategories.length },
+    { id: 'offers', label: 'العروض والخصومات', icon: <Tag className="w-4 h-4" />, badge: overviewStats.validOffersCount },
+    { id: 'settings', label: 'محتوى الموقع', icon: <Settings className="w-4 h-4" /> },
+  ];
+
+  return (
+    <div
+      className={`${
+        embeddedMode ? 'min-h-screen' : 'fixed inset-0 z-[280]'
+      } flex flex-col bg-[#101010] text-white overflow-hidden`}
+      dir="rtl"
+    >
+      {/* Toast Notification */}
+      <AnimatePresence>
+        {notification && (
+          <motion.div
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -16, scale: 0.96 }}
+            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[360] px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-xl ${
+              notification.type === 'success'
+                ? 'bg-emerald-950/95 text-emerald-200 border-emerald-500/50'
+                : notification.type === 'error'
+                ? 'bg-red-950/95 text-red-200 border-red-500/50'
+                : 'bg-[#1D1D1D] text-white border-white/[0.15]'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 shrink-0 text-red-400" />
+            <span>{notification.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Top Header */}
+      <header className="shrink-0 bg-[#141414] border-b border-white/[0.08] px-4 sm:px-6 py-3.5 flex items-center justify-between z-20">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#991B1B]/20 text-red-400 border border-red-500/35 flex items-center justify-center">
+            <ShieldCheck className="w-5.5 h-5.5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1
+                className="text-base sm:text-lg font-bold text-white"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                لوحة إدارة مطعم السلطان محمود
+              </h1>
+              <span className="hidden sm:inline-flex text-[10px] font-bold bg-[#991B1B]/25 text-red-300 border border-red-500/30 px-2.5 py-0.5 rounded-md">
+                تحكم مباشر
+              </span>
+            </div>
+            <p className="text-[11px] text-[#BDBDBD] hidden sm:block">
+              إدارة الطلبات والمنيو والتصنيفات والعروض وإعدادات الواجهة
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingDish(null);
+              setIsDishModalOpen(true);
+            }}
+            className="flex items-center gap-1.5 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span className="hidden sm:inline">صنف جديد</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="p-2 rounded-xl bg-[#202020] hover:bg-red-500/15 border border-white/[0.08] text-[#BDBDBD] hover:text-red-400 transition-colors cursor-pointer"
+            title="تسجيل الخروج من الإدارة"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-2 rounded-xl bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="العودة للموقع"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span className="hidden sm:inline">المتجر</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Layout: Sidebar + Content */}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        {/* Desktop Sidebar / Mobile Tab Bar */}
+        <aside className="shrink-0 bg-[#141414] border-b lg:border-b-0 lg:border-l border-white/[0.08] lg:w-64 p-2.5 sm:p-3 flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
+          {tabsMeta.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
+                  active
+                    ? 'bg-[#991B1B] text-white border-red-500/40'
+                    : 'bg-transparent hover:bg-[#202020] text-[#BDBDBD] hover:text-white border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </span>
+                {typeof tab.badge === 'number' && tab.badge > 0 && (
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
+                      active ? 'bg-black/30 text-white' : 'bg-[#202020] text-[#BDBDBD]'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </aside>
+
+        {/* Scrollable Workspace */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          {/* ================= TAB 1: OVERVIEW ================= */}
+          {activeTab === 'overview' && (
+            <div className="space-y-6 max-w-6xl">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
+                    <span>إجمالي الطلبات</span>
+                    <ClipboardList className="w-4 h-4 text-red-400" />
+                  </div>
+                  <p className="text-2xl font-bold text-white tabular-nums">
+                    {overviewStats.totalOrders}
+                  </p>
+                  <p className="text-[11px] text-[#8E8E8E]">
+                    نشط الآن: {overviewStats.activeOrdersCount} طلب
+                  </p>
+                </div>
+
+                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
+                    <span>إجمالي المبيعات</span>
+                    <DollarSign className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <p className="text-2xl font-bold text-emerald-400 tabular-nums">
+                    {overviewStats.totalRevenue.toLocaleString()} ج.م
+                  </p>
+                  <p className="text-[11px] text-[#8E8E8E]">
+                    مكتمل: {overviewStats.deliveredOrdersCount} طلب
+                  </p>
+                </div>
+
+                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
+                    <span>الأصناف والأقسام</span>
+                    <UtensilsCrossed className="w-4 h-4 text-amber-400" />
+                  </div>
+                  <p className="text-2xl font-bold text-white tabular-nums">
+                    {menuItems.length} صنف
+                  </p>
+                  <p className="text-[11px] text-[#8E8E8E]">
+                    في {overviewStats.visibleCategoriesCount} قسم ظاهر
+                  </p>
+                </div>
+
+                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
+                    <span>العروض السارية</span>
+                    <Tag className="w-4 h-4 text-red-400" />
+                  </div>
+                  <p className="text-2xl font-bold text-white tabular-nums">
+                    {overviewStats.validOffersCount}
+                  </p>
+                  <p className="text-[11px] text-[#8E8E8E]">
+                    من إجمالي {offers.length} عرض مسجل
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Top Dishes */}
+                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-red-400" />
+                      <span>أكثر الأصناف طلباً</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('menu')}
+                      className="text-xs text-red-400 hover:underline cursor-pointer"
+                    >
+                      عرض المنيو
+                    </button>
+                  </div>
+
+                  {overviewStats.topDishes.length === 0 ? (
+                    <p className="text-xs text-[#8E8E8E] py-6 text-center">
+                      ستظهر إحصائيات أكثر الأصناف طلباً فور تسجيل الطلبات
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {overviewStats.topDishes.map((d, idx) => (
+                        <div
+                          key={d.name}
+                          className="flex items-center justify-between bg-[#202020] border border-white/[0.06] rounded-xl px-3.5 py-2.5"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-[#991B1B]/25 text-red-300 text-xs font-bold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="text-xs font-bold text-white truncate">{d.name}</span>
+                          </div>
+                          <div className="flex items-center gap-3 text-xs shrink-0">
+                            <span className="text-[#BDBDBD]">{d.count} طلب</span>
+                            <span className="font-bold text-emerald-400">{d.revenue} ج.م</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Latest Live Orders */}
+                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+                      <span>أحدث الطلبات المباشرة</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('orders')}
+                      className="text-xs text-red-400 hover:underline cursor-pointer"
+                    >
+                      إدارة جميع الطلبات
+                    </button>
+                  </div>
+
+                  {liveOrders.length === 0 ? (
+                    <p className="text-xs text-[#8E8E8E] py-6 text-center">
+                      لا توجد طلبات مسجلة حتى الآن
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {liveOrders.slice(0, 5).map((ord) => (
+                        <div
+                          key={ord.id}
+                          className="flex items-center justify-between bg-[#202020] border border-white/[0.06] rounded-xl px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-red-400 font-mono">
+                                #{ord.orderNumber || ord.id}
+                              </span>
+                              <span className="text-xs font-bold text-white truncate">
+                                {ord.customerName}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-[#8E8E8E]">
+                              {ord.orderType === 'pickup' ? 'استلام من المطعم' : 'توصيل'} •{' '}
+                              {ord.itemsCount || ord.items?.length || 1} أصناف
+                            </span>
+                          </div>
+                          <span className="text-xs font-bold text-emerald-400 shrink-0">
+                            {ord.grandTotal} ج.م
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 2: ORDERS ================= */}
+          {activeTab === 'orders' && (
+            <div className="space-y-4 max-w-6xl">
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                      <Radio className="w-5 h-5 animate-pulse" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-white">متابعة وتحديث الطلبات مباشرة</h2>
+                      <p className="text-[11px] text-[#BDBDBD]">
+                        كل تحديث في حالة الطلب ينعكس لحظياً لدى العميل في شريط المتابعة
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="relative w-full sm:w-72">
+                    <Search className="w-4 h-4 text-[#8E8E8E] absolute right-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={orderSearchQuery}
+                      onChange={(e) => setOrderSearchQuery(e.target.value)}
+                      placeholder="ابحث برقم الطلب أو الهاتف أو الاسم..."
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Status Filter Row */}
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06] text-xs">
+                  {[
+                    { id: 'all', label: `الكل (${liveOrders.length})` },
+                    { id: 'received', label: 'تم الاستلام' },
+                    { id: 'preparing', label: 'جاري التحضير' },
+                    { id: 'on_the_way', label: 'في الطريق' },
+                    { id: 'delivered', label: 'تم التوصيل' },
+                    { id: 'cancelled', label: 'ملغي' },
+                  ].map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setOrderStatusFilter(st.id)}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
+                        orderStatusFilter === st.id
+                          ? 'bg-[#991B1B] text-white'
+                          : 'bg-[#202020] hover:bg-[#2A2A2A] text-[#BDBDBD]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredOrders.length === 0 ? (
+                <div className="text-center py-16 bg-[#181818] rounded-2xl border border-white/[0.08]">
+                  <ClipboardList className="w-11 h-11 text-[#606060] mx-auto mb-3" />
+                  <h3 className="text-sm font-bold text-white">لا توجد طلبات مطابقة</h3>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {filteredOrders.map((ord) => {
+                    const status: OrderRecord['status'] =
+                      ord.status === 'received' ||
+                      ord.status === 'preparing' ||
+                      ord.status === 'on_the_way' ||
+                      ord.status === 'delivered' ||
+                      ord.status === 'cancelled'
+                        ? ord.status
+                        : 'preparing';
+                    const isUpdating = updatingOrderId === ord.id;
+
+                    const handleStatusChange = async (newStatus: OrderRecord['status']) => {
+                      setUpdatingOrderId(ord.id);
+                      const ok = await updateOrderStatusInFirestore(
+                        ord.id,
+                        newStatus,
+                        ord,
+                        ord.statusHistory
+                      );
+                      if (ok) {
+                        updateStoredOrderStatus(ord.id, newStatus);
+                        showToast(`تم تحديث حالة الطلب إلى "${newStatus}"`, 'success');
+                      } else {
+                        showToast('تعذر تحديث حالة الطلب', 'error');
+                      }
+                      setUpdatingOrderId(null);
+                    };
+
+                    return (
+                      <div
+                        key={ord.id}
+                        className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-red-400 font-mono">
+                                #{ord.orderNumber || ord.id}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#242424] text-[#E0E0E0] border border-white/[0.08]">
+                                {ord.orderType === 'pickup' ? 'استلام من المطعم' : 'توصيل'}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#242424] text-emerald-300 border border-white/[0.08]">
+                                {ord.paymentMethod}
+                              </span>
+                            </div>
+                            <h4 className="text-sm font-bold text-white mt-1.5">
+                              {ord.customerName}
+                            </h4>
+                            {ord.formattedDate && (
+                              <span className="text-[11px] text-[#8E8E8E]">{ord.formattedDate}</span>
+                            )}
+                          </div>
+                          <div className="text-left shrink-0">
+                            <span className="text-base font-bold text-emerald-400 block">
+                              {ord.grandTotal} ج.م
+                            </span>
+                            {Number(ord.discountTotal || 0) > 0 && (
+                              <span className="text-[10px] text-red-400 block">
+                                خصم: -{ord.discountTotal} ج.م
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#E0E0E0] bg-[#121212] p-3 rounded-xl border border-white/[0.06]">
+                          <div className="flex items-center gap-1.5">
+                            <Phone className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                            <span dir="ltr" className="font-mono">{ord.phone}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {ord.orderType === 'pickup' ? (
+                              <Store className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                            ) : (
+                              <MapPin className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                            )}
+                            <span className="truncate">{ord.address}</span>
+                          </div>
+                        </div>
+
+                        {ord.notes && (
+                          <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+                            ملاحظات: {ord.notes}
+                          </p>
+                        )}
+
+                        {Array.isArray(ord.items) && ord.items.length > 0 && (
+                          <div className="text-xs text-[#BDBDBD] space-y-1.5 max-h-28 overflow-y-auto px-1">
+                            {ord.items.map((it: any, idx: number) => (
+                              <div key={idx} className="flex justify-between gap-2">
+                                <span>
+                                  {it.quantity}× {it.name}{' '}
+                                  {it.sizeName ? `(${it.sizeName})` : ''}
+                                  {Array.isArray(it.toppings) && it.toppings.length > 0
+                                    ? ` + ${it.toppings.join('، ')}`
+                                    : ''}
+                                </span>
+                                <span className="text-white font-bold shrink-0">
+                                  {(Number(it.price) || 0) * (Number(it.quantity) || 1)} ج.م
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="pt-2.5 border-t border-white/[0.08] grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                          {[
+                            { id: 'received' as const, label: 'استلام', icon: <CheckSquare className="w-3.5 h-3.5" /> },
+                            { id: 'preparing' as const, label: 'تحضير', icon: <ChefHat className="w-3.5 h-3.5" /> },
+                            { id: 'on_the_way' as const, label: 'في الطريق', icon: <Truck className="w-3.5 h-3.5" /> },
+                            { id: 'delivered' as const, label: 'تم التسليم', icon: <CheckCircle2 className="w-3.5 h-3.5" /> },
+                            { id: 'cancelled' as const, label: 'إلغاء', icon: <Ban className="w-3.5 h-3.5" /> },
+                          ].map((btn) => {
+                            const active = status === btn.id;
+                            return (
+                              <button
+                                key={btn.id}
+                                type="button"
+                                disabled={isUpdating}
+                                onClick={() => handleStatusChange(btn.id)}
+                                className={`py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer border ${
+                                  active
+                                    ? btn.id === 'cancelled'
+                                      ? 'bg-red-600 text-white border-red-400'
+                                      : btn.id === 'delivered'
+                                      ? 'bg-emerald-600 text-white border-emerald-400'
+                                      : 'bg-[#991B1B] text-white border-red-400'
+                                    : 'bg-[#202020] text-[#BDBDBD] border-white/[0.06] hover:bg-[#2A2A2A] hover:text-white'
+                                }`}
+                              >
+                                {btn.icon}
+                                <span>{btn.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================= TAB 3: MENU PRODUCTS ================= */}
+          {activeTab === 'menu' && (
+            <div className="space-y-4 max-w-6xl">
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+                  <div className="relative w-full sm:w-80">
+                    <Search className="w-4 h-4 text-[#8E8E8E] absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="ابحث بالاسم، الوصف، السعر، أو القسم..."
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl pr-10 pl-3.5 py-2 text-xs text-white placeholder-[#707070] outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => setIsAdvancedFilterOpen(!isAdvancedFilterOpen)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-white cursor-pointer"
+                    >
+                      <Filter className="w-3.5 h-3.5 text-red-400" />
+                      <span>فلاتر دقيقة</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsResetConfirmOpen(true)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-[#BDBDBD] hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>استعادة الأصلي</span>
+                    </button>
+
+                    <span className="text-xs text-[#BDBDBD]">
+                      المعروض: <strong className="text-white">{filteredItems.length}</strong> /{' '}
+                      {menuItems.length}
+                    </span>
+                  </div>
+                </div>
+
+                {isAdvancedFilterOpen && (
+                  <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs">
+                    <div>
+                      <label className="text-[11px] text-[#BDBDBD] block mb-1">أدنى سعر</label>
+                      <input
+                        type="number"
+                        value={minPriceFilter}
+                        onChange={(e) => setMinPriceFilter(e.target.value)}
+                        placeholder="من..."
+                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[#BDBDBD] block mb-1">أقصى سعر</label>
+                      <input
+                        type="number"
+                        value={maxPriceFilter}
+                        onChange={(e) => setMaxPriceFilter(e.target.value)}
+                        placeholder="إلى..."
+                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[#BDBDBD] block mb-1">الترتيب</label>
+                      <select
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as any)}
+                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
+                      >
+                        <option value="default">الافتراضي</option>
+                        <option value="price-asc">السعر: الأقل</option>
+                        <option value="price-desc">السعر: الأعلى</option>
+                        <option value="name">أبجدياً</option>
+                        <option value="rating">التقييم</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[#BDBDBD] block mb-1">الأحجام</label>
+                      <select
+                        value={sizeFilter}
+                        onChange={(e) => setSizeFilter(e.target.value as any)}
+                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
+                      >
+                        <option value="all">الكل</option>
+                        <option value="multiple">أحجام متعددة</option>
+                        <option value="single">حجم واحد</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[#BDBDBD] block mb-1">حالة التوفر</label>
+                      <select
+                        value={availabilityFilter}
+                        onChange={(e) => setAvailabilityFilter(e.target.value as any)}
+                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
+                      >
+                        <option value="all">الكل</option>
+                        <option value="available">متاح فقط</option>
+                        <option value="unavailable">غير متاح</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory('all')}
+                    className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-bold cursor-pointer ${
+                      selectedCategory === 'all'
+                        ? 'bg-[#991B1B] text-white'
+                        : 'bg-[#202020] text-[#BDBDBD] hover:text-white'
+                    }`}
+                  >
+                    الكل ({categoryCounts.all || 0})
+                  </button>
+                  {sortedCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat.id)}
+                      className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-bold cursor-pointer ${
+                        selectedCategory === cat.id
+                          ? 'bg-[#991B1B] text-white'
+                          : 'bg-[#202020] text-[#BDBDBD] hover:text-white'
+                      }`}
+                    >
+                      {cat.name} ({categoryCounts[cat.id] || 0})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredItems.map((dish) => {
+                  const isEditingPrice = inlinePriceId === dish.id;
+                  const isAvailable = dish.available !== false;
+                  return (
+                    <div
+                      key={dish.id}
+                      className={`bg-[#181818] border rounded-2xl p-3.5 flex flex-col justify-between transition-colors ${
+                        isAvailable
+                          ? 'border-white/[0.08] hover:border-white/[0.16]'
+                          : 'border-red-500/25 opacity-75'
+                      }`}
+                    >
+                      <div className="flex gap-3">
+                        <div className="w-20 h-20 rounded-xl shrink-0 bg-[#121212] border border-white/[0.06] flex items-center justify-center p-1.5">
+                          <img
+                            src={dish.image}
+                            alt={dish.name}
+                            loading="lazy"
+                            className="w-full h-full object-contain pointer-events-none"
+                          />
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1.5">
+                            <h4 className="text-sm font-bold text-white truncate">{dish.name}</h4>
+                            {Number(dish.discountPercent || 0) > 0 && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#991B1B] text-white shrink-0">
+                                -{dish.discountPercent}%
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-[#8E8E8E] block mt-0.5">
+                            {sortedCategories.find((c) => c.id === dish.category)?.name ||
+                              dish.category}
+                          </span>
+                          <p className="text-[11px] text-[#BDBDBD] line-clamp-2 mt-1 leading-relaxed">
+                            {dish.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 pt-3 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                        <div>
+                          {isEditingPrice ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="1"
+                                autoFocus
+                                value={inlinePriceVal}
+                                onChange={(e) => setInlinePriceVal(Number(e.target.value))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleQuickPriceSave(dish);
+                                  if (e.key === 'Escape') setInlinePriceId(null);
+                                }}
+                                className="w-16 bg-[#101010] border border-red-500 rounded-lg px-2 py-0.5 text-xs text-white font-bold text-center outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleQuickPriceSave(dish)}
+                                className="p-1 rounded-md bg-emerald-600 text-white cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInlinePriceId(dish.id);
+                                setInlinePriceVal(dish.defaultPrice);
+                              }}
+                              className="flex items-center gap-1 text-xs font-bold text-white bg-[#242424] hover:bg-[#2F2F2F] px-2.5 py-1 rounded-lg border border-white/[0.08] cursor-pointer"
+                            >
+                              <span>{dish.defaultPrice} ج.م</span>
+                              <Edit2 className="w-3 h-3 text-[#8E8E8E]" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDishAvailability(dish)}
+                            className={`p-1.5 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                              isAvailable
+                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                : 'bg-red-500/15 border-red-500/30 text-red-300'
+                            }`}
+                            title={isAvailable ? 'متاح - اضغط للإيقاف' : 'غير متاح - اضغط للتفعيل'}
+                          >
+                            {isAvailable ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDishFeatured(dish)}
+                            className={`p-1.5 rounded-lg border cursor-pointer ${
+                              dish.isFeatured
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                                : 'bg-[#202020] border-white/[0.06] text-[#8E8E8E] hover:text-amber-300'
+                            }`}
+                            title="تمييز الصنف"
+                          >
+                            <Star className={`w-3.5 h-3.5 ${dish.isFeatured ? 'fill-amber-400' : ''}`} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingDish(dish);
+                              setIsDishModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.06] text-[#BDBDBD] hover:text-white cursor-pointer"
+                            title="تعديل"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeletingDishId(dish.id)}
+                            className="p-1.5 rounded-lg bg-[#202020] hover:bg-red-500/20 border border-white/[0.06] text-[#BDBDBD] hover:text-red-400 cursor-pointer"
+                            title="حذف"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 4: CATEGORIES ================= */}
+          {activeTab === 'categories' && (
+            <div className="space-y-4 max-w-6xl">
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-white">إدارة التصنيفات والخصومات</h2>
+                  <p className="text-[11px] text-[#BDBDBD]">
+                    تعديل الترتيب والظهور والصور والخصم المباشر لكل قسم في المنيو
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSeedDefaultCategories}
+                    className="px-3.5 py-2 rounded-xl bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-xs font-bold text-[#BDBDBD] hover:text-white cursor-pointer"
+                  >
+                    مزامنة التصنيفات الافتراضية
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openCreateCategory}
+                    className="px-4 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>إضافة تصنيف</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {sortedCategories.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className="bg-[#181818] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between"
+                  >
+                    <div className="relative h-32 bg-[#121212]">
+                      <img
+                        src={cat.image || '/images/categories/syrian.jpeg'}
+                        alt={cat.name}
+                        className="w-full h-full object-cover object-[center_84%] scale-[1.08]"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold bg-black/70 border border-white/[0.1] px-2 py-0.5 rounded-md text-white">
+                          ترتيب: {cat.sortOrder ?? 1}
+                        </span>
+                        {Number(cat.discountPercent || 0) > 0 && (
+                          <span className="text-[10px] font-bold bg-[#991B1B] px-2 py-0.5 rounded-md text-white">
+                            خصم {cat.discountPercent}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="absolute bottom-2.5 right-3 left-3">
+                        <h3 className="text-sm font-bold text-white">{cat.name}</h3>
+                        <p className="text-[11px] text-[#BDBDBD] line-clamp-1">
+                          {cat.subtitle || `${categoryCounts[cat.id] || 0} صنف`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-3 flex items-center justify-between border-t border-white/[0.06]">
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md ${
+                          cat.visible !== false
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : 'bg-red-500/15 text-red-300'
+                        }`}
+                      >
+                        {cat.visible !== false ? 'ظاهر بالموقع' : 'مخفي'}
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditCategory(cat)}
+                          className="p-2 rounded-lg bg-[#202020] hover:bg-[#2A2A2A] text-white cursor-pointer"
+                          title="تعديل التصنيف"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(cat)}
+                          className="p-2 rounded-lg bg-[#202020] hover:bg-red-500/20 text-[#BDBDBD] hover:text-red-400 cursor-pointer"
+                          title="حذف التصنيف"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 5: OFFERS ================= */}
+          {activeTab === 'offers' && (
+            <div className="space-y-4 max-w-6xl">
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-white">إدارة العروض الترويجية والخصومات</h2>
+                  <p className="text-[11px] text-[#BDBDBD]">
+                    تُطبق الخصومات تلقائياً في المنيو والسلة وعلى الخادم عند إتمام الطلب
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openCreateOffer}
+                  className="px-4 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إنشاء عرض جديد</span>
+                </button>
+              </div>
+
+              {offers.length === 0 ? (
+                <div className="text-center py-16 bg-[#181818] rounded-2xl border border-white/[0.08]">
+                  <Tag className="w-11 h-11 text-[#606060] mx-auto mb-3" />
+                  <h3 className="text-sm font-bold text-white">لا توجد عروض مسجلة حالياً</h3>
+                  <p className="text-xs text-[#8E8E8E] mt-1">
+                    أضف عرضاً لتفعيل قسم العروض الخاصة في الصفحة الرئيسية
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {offers.map((offer) => {
+                    const isValidNow = isOfferCurrentlyValid(offer);
+                    return (
+                      <div
+                        key={offer.id}
+                        className="bg-[#181818] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between gap-4"
+                      >
+                        {offer.bannerImage && (
+                          <div className="w-full h-36 bg-[#101010] overflow-hidden border-b border-white/[0.06]">
+                            <img
+                              src={offer.bannerImage}
+                              alt={offer.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-[#991B1B] text-white">
+                                خصم {offer.discountPercent}%
+                              </span>
+                              <span
+                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md ${
+                                  isValidNow
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-[#262626] text-[#8E8E8E]'
+                                }`}
+                              >
+                                {isValidNow ? 'ساري الآن' : 'غير فعّال حالياً'}
+                              </span>
+                            </div>
+                            <h3 className="text-base font-bold text-white">{offer.title}</h3>
+                            {offer.description && (
+                              <p className="text-xs text-[#BDBDBD] leading-relaxed">
+                                {offer.description}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-3 text-[11px] text-[#8E8E8E] pt-1">
+                              <span>
+                                النطاق:{' '}
+                                {offer.targetType === 'all'
+                                  ? 'جميع المنتجات'
+                                  : offer.targetType === 'category'
+                                  ? sortedCategories.find((c) => c.id === offer.categoryId)?.name ||
+                                    'تصنيف محدد'
+                                  : `${offer.itemIds?.length || 0} أصناف محددة`}
+                              </span>
+                              {(offer.startDate || offer.endDate) && (
+                                <span className="flex items-center gap-1">
+                                  <Calendar className="w-3.5 h-3.5" />
+                                  {offer.startDate || 'الآن'} — {offer.endDate || 'مفتوح'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="pt-3 border-t border-white/[0.06] flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditOffer(offer)}
+                              className="px-3 py-1.5 rounded-lg bg-[#202020] hover:bg-[#2A2A2A] text-xs font-bold text-white cursor-pointer flex items-center gap-1"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              <span>تعديل</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOffer(offer)}
+                              className="px-3 py-1.5 rounded-lg bg-[#202020] hover:bg-red-500/20 text-xs font-bold text-[#BDBDBD] hover:text-red-400 cursor-pointer flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>حذف</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================= TAB 6: SITE CONTENT & SETTINGS ================= */}
+          {activeTab === 'settings' && (
+            <form onSubmit={handleSaveSettings} className="space-y-5 max-w-4xl">
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
+                  محتوى قسم الهيرو الرئيسي
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      العنوان الرئيسي للهيرو
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.heroTitle}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, heroTitle: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      النص الفرعي للهيرو
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settingsForm.heroSubtitle}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, heroSubtitle: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      رابط صورة الهيرو
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.heroImage}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, heroImage: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      dir="ltr"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      نص شارة العرض في الهيرو
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.heroOfferEnabled}
+                        onChange={(e) =>
+                          setSettingsForm((prev) => ({
+                            ...prev,
+                            heroOfferEnabled: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 accent-[#991B1B] cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={settingsForm.heroOfferBadgeText}
+                        onChange={(e) =>
+                          setSettingsForm((prev) => ({
+                            ...prev,
+                            heroOfferBadgeText: e.target.value,
+                          }))
+                        }
+                        className="flex-1 bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
+                  قسم الاستلام من المطعم
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      عنوان الاستلام
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.pickupTitle}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, pickupTitle: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      الوقت التقديري للاستلام
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.pickupTimeEstimate}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          pickupTimeEstimate: e.target.value,
+                        }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      وصف الاستلام من الفرع
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settingsForm.pickupDescription}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          pickupDescription: e.target.value,
+                        }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
+                  بيانات التواصل والفوتر
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      الهاتف الأساسي
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.contactPhone}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, contactPhone: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      dir="ltr"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      الهاتف الإضافي
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.secondaryPhone}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, secondaryPhone: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      dir="ltr"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      رقم الواتساب (بدون +)
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.whatsappPhone}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, whatsappPhone: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      dir="ltr"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      العنوان
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.address}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, address: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      مواعيد العمل
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.workingHours}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, workingHours: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      نبذة الفوتر
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settingsForm.footerAbout}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, footerAbout: e.target.value }))
+                      }
+                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-6 py-3 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {savingSettings ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>حفظ جميع إعدادات الموقع</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
+        </main>
+      </div>
+
+      {/* Add / Edit Dish Modal */}
+      <AdminDishModal
+        isOpen={isDishModalOpen}
+        dishToEdit={editingDish}
+        categories={sortedCategories}
+        onClose={() => {
+          setIsDishModalOpen(false);
+          setEditingDish(null);
+        }}
+        onSave={handleSaveDish}
+      />
+
+      {/* Category Modal */}
+      {isCategoryModalOpen && (
+        <div
+          className="fixed inset-0 z-[330] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          dir="rtl"
+        >
+          <form
+            onSubmit={handleSaveCategory}
+            className="bg-[#161616] border border-white/[0.1] rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h3 className="text-base font-bold text-white">
+                {editingCategory ? 'تعديل التصنيف' : 'إضافة تصنيف جديد'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-[#242424] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-[#E0E0E0] mb-1">اسم التصنيف *</label>
+                <input
+                  type="text"
+                  required
+                  value={catForm.name}
+                  onChange={(e) => setCatForm((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#E0E0E0] mb-1">الوصف المختصر</label>
+                <input
+                  type="text"
+                  value={catForm.subtitle || ''}
+                  onChange={(e) => setCatForm((p) => ({ ...p, subtitle: e.target.value }))}
+                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">الترتيب</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={catForm.sortOrder ?? 1}
+                    onChange={(e) =>
+                      setCatForm((p) => ({ ...p, sortOrder: Number(e.target.value) || 1 }))
+                    }
+                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">خصم القسم (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="90"
+                    value={catForm.discountPercent ?? 0}
+                    onChange={(e) =>
+                      setCatForm((p) => ({
+                        ...p,
+                        discountPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#E0E0E0] mb-1">صورة القسم</label>
+                <select
+                  value={catForm.image || '/images/categories/syrian.jpeg'}
+                  onChange={(e) => setCatForm((p) => ({ ...p, image: e.target.value }))}
+                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white outline-none cursor-pointer"
+                >
+                  {CATEGORY_IMAGE_OPTIONS.map((opt) => (
+                    <option key={opt.url} value={opt.url}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex items-center justify-between bg-[#1D1D1D] border border-white/[0.08] rounded-xl px-3.5 py-2.5 cursor-pointer">
+                <span className="text-xs font-bold text-white">إظهار التصنيف في الواجهة</span>
+                <input
+                  type="checkbox"
+                  checked={catForm.visible !== false}
+                  onChange={(e) => setCatForm((p) => ({ ...p, visible: e.target.checked }))}
+                  className="w-4 h-4 accent-[#991B1B]"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#242424] text-xs font-bold text-[#BDBDBD] cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={savingCategory}
+                className="px-5 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+              >
+                {savingCategory ? 'جاري الحفظ...' : 'حفظ التصنيف'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Offer Modal */}
+      {isOfferModalOpen && (
+        <div
+          className="fixed inset-0 z-[330] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
+          dir="rtl"
+        >
+          <form
+            onSubmit={handleSaveOffer}
+            className="bg-[#161616] border border-white/[0.1] rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl my-auto"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h3 className="text-base font-bold text-white">
+                {editingOffer ? 'تعديل العرض' : 'إنشاء عرض جديد'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsOfferModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-[#242424] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-[#E0E0E0] mb-1">عنوان العرض *</label>
+                <input
+                  type="text"
+                  required
+                  value={offerForm.title}
+                  onChange={(e) => setOfferForm((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="مثال: عرض الويك إند على المشويات"
+                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#E0E0E0] mb-1">تفاصيل العرض</label>
+                <textarea
+                  rows={2}
+                  value={offerForm.description}
+                  onChange={(e) => setOfferForm((p) => ({ ...p, description: e.target.value }))}
+                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2 text-sm text-white outline-none resize-none"
+                />
+              </div>
+
+              {/* Offer Banner Image Upload */}
+              <div className="p-3.5 rounded-2xl bg-[#1D1D1D] border border-white/[0.08] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-red-400" />
+                    صورة العرض الترويجية (اختياري)
+                  </span>
+                  {offerForm.bannerImage && (
+                    <button
+                      type="button"
+                      onClick={() => setOfferForm((p) => ({ ...p, bannerImage: null }))}
+                      className="text-[11px] text-red-400 hover:underline font-bold cursor-pointer"
+                    >
+                      إزالة الصورة
+                    </button>
+                  )}
+                </div>
+
+                {offerForm.bannerImage && (
+                  <div className="w-full aspect-[16/9] max-h-36 rounded-xl overflow-hidden bg-[#101010] border border-white/[0.08]">
+                    <img
+                      src={offerForm.bannerImage}
+                      alt="معاينة صورة العرض"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    ref={offerImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleOfferBannerUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={isUploadingOfferImage}
+                    onClick={() => offerImageInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#242424] hover:bg-[#2F2F2F] border border-white/[0.1] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-red-400" />
+                    <span>{isUploadingOfferImage ? 'جاري الرفع...' : 'رفع صورة من جهازك'}</span>
+                  </button>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={offerForm.bannerImage || ''}
+                    onChange={(e) =>
+                      setOfferForm((p) => ({ ...p, bannerImage: e.target.value || null }))
+                    }
+                    placeholder="أو الصق رابط صورة مباشر https://..."
+                    className="flex-1 bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">نسبة الخصم % *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="90"
+                    required
+                    value={offerForm.discountPercent}
+                    onChange={(e) =>
+                      setOfferForm((p) => ({
+                        ...p,
+                        discountPercent: Math.max(1, Math.min(90, Number(e.target.value) || 10)),
+                      }))
+                    }
+                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white font-bold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">تاريخ البدء</label>
+                  <input
+                    type="date"
+                    value={offerForm.startDate || ''}
+                    onChange={(e) => setOfferForm((p) => ({ ...p, startDate: e.target.value }))}
+                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">تاريخ الانتهاء</label>
+                  <input
+                    type="date"
+                    value={offerForm.endDate || ''}
+                    onChange={(e) => setOfferForm((p) => ({ ...p, endDate: e.target.value }))}
+                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#E0E0E0] mb-1">نطاق تطبيق الخصم</label>
+                <select
+                  value={offerForm.targetType}
+                  onChange={(e) =>
+                    setOfferForm((p) => ({
+                      ...p,
+                      targetType: e.target.value as Offer['targetType'],
+                    }))
+                  }
+                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white outline-none cursor-pointer"
+                >
+                  <option value="all">على جميع أصناف المطعم</option>
+                  <option value="category">على قسم محدد</option>
+                  <option value="items">على أصناف مختارة</option>
+                </select>
+              </div>
+
+              {offerForm.targetType === 'category' && (
+                <div>
+                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">اختر القسم</label>
+                  <select
+                    value={offerForm.categoryId || ''}
+                    onChange={(e) => setOfferForm((p) => ({ ...p, categoryId: e.target.value }))}
+                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white outline-none cursor-pointer"
+                  >
+                    {sortedCategories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {offerForm.targetType === 'items' && (
+                <div className="bg-[#101010] border border-white/[0.1] rounded-xl p-3 space-y-2">
+                  <input
+                    type="text"
+                    value={offerItemSearch}
+                    onChange={(e) => setOfferItemSearch(e.target.value)}
+                    placeholder="ابحث عن الأصناف لإضافتها للعرض..."
+                    className="w-full bg-[#181818] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white outline-none"
+                  />
+                  <div className="max-h-36 overflow-y-auto space-y-1">
+                    {menuItems
+                      .filter(
+                        (m) =>
+                          !offerItemSearch.trim() ||
+                          matchesArabicSearch(offerItemSearch.trim(), m.name)
+                      )
+                      .map((m) => {
+                        const checked = (offerForm.itemIds || []).includes(m.id);
+                        return (
+                          <label
+                            key={m.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1D1D1D] cursor-pointer text-xs"
+                          >
+                            <span className="truncate text-white">{m.name}</span>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const prev = offerForm.itemIds || [];
+                                const next = e.target.checked
+                                  ? [...prev, m.id]
+                                  : prev.filter((id) => id !== m.id);
+                                setOfferForm((p) => ({ ...p, itemIds: next }));
+                              }}
+                              className="w-4 h-4 accent-[#991B1B]"
+                            />
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              <label className="flex items-center justify-between bg-[#1D1D1D] border border-white/[0.08] rounded-xl px-3.5 py-2.5 cursor-pointer">
+                <span className="text-xs font-bold text-white">تفعيل العرض الآن</span>
+                <input
+                  type="checkbox"
+                  checked={offerForm.active}
+                  onChange={(e) => setOfferForm((p) => ({ ...p, active: e.target.checked }))}
+                  className="w-4 h-4 accent-[#991B1B]"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsOfferModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#242424] text-xs font-bold text-[#BDBDBD] cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={savingOffer}
+                className="px-5 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+              >
+                {savingOffer ? 'جاري الحفظ...' : 'حفظ العرض'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Dish Confirmation Modal */}
+      {deletingDishId && (
+        <div
+          className="fixed inset-0 z-[330] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          dir="rtl"
+        >
+          <div className="bg-[#161616] border border-red-500/35 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-red-500/15 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-bold text-white">تأكيد حذف الصنف من القائمة</h3>
+            <p className="text-xs text-[#BDBDBD] leading-relaxed">
+              هل أنت متأكد من حذف{' '}
+              <span className="font-bold text-white">
+                "{menuItems.find((i) => i.id === deletingDishId)?.name}"
+              </span>
+              ؟
+            </p>
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => handleDeleteDish(deletingDishId)}
+                className="flex-1 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+              >
+                نعم، احذف
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeletingDishId(null)}
+                className="px-4 py-2.5 bg-[#242424] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Menu Confirmation Modal */}
+      {isResetConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[330] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          dir="rtl"
+        >
+          <div className="bg-[#161616] border border-white/[0.12] rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-[#991B1B]/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
+              <RotateCcw className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-bold text-white">استعادة القائمة الأصلية</h3>
+            <p className="text-xs text-[#BDBDBD] leading-relaxed">
+              سيتم استعادة كافة الأصناف والأسعار الأصلية لمطعم السلطان محمود. هل تريد المتابعة؟
+            </p>
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={handleResetMenu}
+                className="flex-1 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+              >
+                تأكيد الاستعادة
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsResetConfirmOpen(false)}
+                className="px-4 py-2.5 bg-[#242424] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

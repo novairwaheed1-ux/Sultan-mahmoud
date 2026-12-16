@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'IBM Plex Sans Arabic', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'El Messiri', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --color-bg-primary: #101010;
+  --color-bg-secondary: #181818;
+  --color-bg-card: #202020;
+  --color-accent-crimson: #991B1B;
+  --color-accent-red: #DC2626;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+    background-color: #101010;
+    color: #ffffff;
+  }
+
+  body {
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #101010;
+    color: #ffffff;
+    overscroll-behavior-y: none;
+    touch-action: pan-y;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Prevent iOS auto-zoom while keeping desktop inputs crisp */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+    touch-action: manipulation;
+  }
+}
+
+/* Smooth scrolling & performance hints */
+.menu-card-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 280px;
+}
+
+/* Hide horizontal scrollbar cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Dark theme native form controls */
+select option {
+  background-color: #181818;
+  color: #ffffff;
+}
+
+/* Respect user reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
