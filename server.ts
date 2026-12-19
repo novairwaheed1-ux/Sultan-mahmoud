@@ -184,7 +184,8 @@ async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
     return cachedGoogleCerts;
   }
   const resp = await fetch(
-    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+    { signal: AbortSignal.timeout(5000) }
   );
   if (!resp.ok) {
     throw new Error('CERT_FETCH_FAILED');
@@ -330,7 +331,7 @@ async function fetchPublicCollectionRest<T>(collectionName: string): Promise<T[]
     )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${encodeURIComponent(
       collectionName
     )}?pageSize=250`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const data = (await res.json()) as { documents?: Array<{ name: string; fields?: Record<string, any> }> };
     if (!Array.isArray(data.documents) || data.documents.length === 0) return [];
@@ -355,7 +356,7 @@ async function fetchPublicDocRest<T>(collectionName: string, docId: string): Pro
     )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${encodeURIComponent(
       collectionName
     )}/${encodeURIComponent(docId)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const data = (await res.json()) as { fields?: Record<string, any> };
     if (!data?.fields) return null;
@@ -383,13 +384,35 @@ async function ensureServerCatalogFresh(force = false): Promise<void> {
     activeCatalog = fsMenu;
   }
   if (fsCats && fsCats.length > 0) {
-    activeCategories = fsCats;
+    const defaultCatMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c]));
+    activeCategories = fsCats
+      .filter((c) => c.id !== 'all')
+      .map((c) => {
+        if (c.id === 'shawarma-meals' && (!c.image || c.image === '/images/categories/syrian.jpeg')) {
+          return { ...c, image: defaultCatMap.get(c.id)?.image || c.image };
+        }
+        if (c.id === 'shawarma-weight' && (!c.image || c.image === '/images/categories/syrian.jpeg')) {
+          return { ...c, image: defaultCatMap.get(c.id)?.image || c.image };
+        }
+        return c;
+      });
   }
   if (fsOffers) {
     activeOffers = fsOffers;
   }
   if (fsSettings) {
-    activeSiteSettings = { ...DEFAULT_SITE_SETTINGS, ...fsSettings };
+    activeSiteSettings = {
+      ...DEFAULT_SITE_SETTINGS,
+      ...fsSettings,
+      secondaryPhone:
+        fsSettings.secondaryPhone && fsSettings.secondaryPhone.includes('01284423494')
+          ? ''
+          : fsSettings.secondaryPhone || '',
+      whatsappPhone:
+        !fsSettings.whatsappPhone || fsSettings.whatsappPhone.includes('01284423494')
+          ? DEFAULT_SITE_SETTINGS.whatsappPhone
+          : fsSettings.whatsappPhone,
+    };
   }
 }
 
@@ -438,22 +461,7 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
   };
 }
 
-// Luhn validation for bank card verification
-function isValidLuhn(digits: string): boolean {
-  if (!/^[0-9]{13,19}$/.test(digits)) return false;
-  let sum = 0;
-  let alternate = false;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    let n = Number(digits[i]);
-    if (alternate) {
-      n *= 2;
-      if (n > 9) n -= 9;
-    }
-    sum += n;
-    alternate = !alternate;
-  }
-  return sum % 10 === 0;
-}
+// Order phone masking utility
 
 function maskPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
@@ -502,6 +510,7 @@ async function startServer() {
   });
 
   app.use('/api/admin/pricing-sync', express.json({ limit: '4mb' }));
+  app.use('/api/orders/seal', express.json({ limit: '2mb' }));
   app.use('/api', express.json({ limit: '250kb' }));
   app.use('/api', (req, _res, next) => {
     if (req.body && typeof req.body === 'object') {
@@ -1028,6 +1037,71 @@ async function startServer() {
     res.json({ ok: true, updated: true, status: existing.status, statusHistory: existing.statusHistory });
   });
 
+  // 3d. Admin-Only Bank Transfer / Receipt Payment Verification (Confirm or Reject)
+  app.patch('/api/orders/:orderId/payment', sensitiveApiLimiter, checkSameOrigin, async (req, res) => {
+    const isAdmin = await verifyAdminRequest(req);
+    if (!isAdmin) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN_ADMIN_ONLY' });
+      return;
+    }
+
+    const nextPaymentStatus = req.body?.paymentStatus;
+    if (
+      typeof nextPaymentStatus !== 'string' ||
+      !['paid', 'rejected', 'pending_verification'].includes(nextPaymentStatus)
+    ) {
+      res.status(400).json({ ok: false, error: 'INVALID_PAYMENT_STATUS' });
+      return;
+    }
+
+    const cleanReason =
+      typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+
+    const orderId = String(req.params.orderId || '').trim();
+    const existing = serverOrdersVault.get(orderId);
+    if (!existing) {
+      res.json({ ok: true, updated: false, paymentStatus: nextPaymentStatus });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    existing.paymentStatus = nextPaymentStatus;
+
+    let updatedPaymentDetails: Record<string, unknown> | null = null;
+    try {
+      const pii = decryptAES256GCM<Record<string, unknown>>(existing.serverEnvelope);
+      const prevDetails =
+        pii.paymentDetails && typeof pii.paymentDetails === 'object'
+          ? (pii.paymentDetails as Record<string, unknown>)
+          : { type: 'bank_transfer' };
+
+      updatedPaymentDetails = {
+        ...prevDetails,
+        status: nextPaymentStatus,
+        verifiedAt: nowIso,
+        verifiedBy: ADMIN_EMAIL,
+        ...(nextPaymentStatus === 'paid'
+          ? { paidAt: nowIso, rejectionReason: '' }
+          : nextPaymentStatus === 'rejected'
+          ? { rejectionReason: cleanReason || 'لم يتم التحقق من صحة إيصال التحويل، يرجى مراجعة الإدارة.' }
+          : { rejectionReason: '' }),
+      };
+
+      pii.paymentDetails = updatedPaymentDetails;
+      existing.serverEnvelope = encryptAES256GCM(pii, `order:${existing.orderNumber}`);
+    } catch {
+      // Keep vault status updated even if envelope had legacy format
+    }
+
+    serverOrdersVault.set(orderId, existing);
+    res.json({
+      ok: true,
+      updated: true,
+      paymentStatus: existing.paymentStatus,
+      paymentDetails: updatedPaymentDetails,
+    });
+  });
+
   // 4. Server-Side Authenticated Order Unsealing (for Admin or verified Firebase owner)
   app.post('/api/orders/unseal', generalApiLimiter, checkSameOrigin, async (req, res) => {
     const isAdmin = await verifyAdminRequest(req);
@@ -1057,88 +1131,7 @@ async function startServer() {
     }
   });
 
-  // 5. Server-Side Payment Authorization & Encrypted Receipt Sealing
-  app.post('/api/payments/authorize', sensitiveApiLimiter, checkSameOrigin, async (req, res) => {
-    const body = req.body || {};
-    const amount = Number(body.amount);
-    const bankName = typeof body.bankName === 'string' ? body.bankName.trim().slice(0, 80) : 'البنك المعتمد';
-    const cardNumber = typeof body.cardNumber === 'string' ? body.cardNumber.replace(/\D/g, '') : '';
-    const expiry = typeof body.expiry === 'string' ? body.expiry.trim() : '';
-    const cvv = typeof body.cvv === 'string' ? body.cvv.replace(/\D/g, '') : '';
-    const orderNumber = Number(body.orderNumber);
-
-    if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(orderNumber)) {
-      res.status(400).json({ ok: false, error: 'قيمة المعاملة غير صالحة.' });
-      return;
-    }
-
-    if (!isValidLuhn(cardNumber)) {
-      res.status(400).json({ ok: false, error: 'رقم البطاقة غير صحيح وفق التحقق البنكي.' });
-      return;
-    }
-
-    const expMatch = expiry.match(/^(\d{2})\/(\d{2})$/);
-    if (!expMatch) {
-      res.status(400).json({ ok: false, error: 'تاريخ انتهاء البطاقة غير صالح.' });
-      return;
-    }
-    const expMonth = Number(expMatch[1]);
-    const expYear = 2000 + Number(expMatch[2]);
-    const now = new Date();
-    if (
-      expMonth < 1 ||
-      expMonth > 12 ||
-      expYear < now.getFullYear() ||
-      (expYear === now.getFullYear() && expMonth < now.getMonth() + 1)
-    ) {
-      res.status(400).json({ ok: false, error: 'البطاقة منتهية الصلاحية.' });
-      return;
-    }
-
-    if (cvv.length < 3 || cvv.length > 4) {
-      res.status(400).json({ ok: false, error: 'رمز الأمان CVV غير صحيح.' });
-      return;
-    }
-
-    let cardBrand: 'visa' | 'mastercard' | 'meeza' | 'other' = 'visa';
-    if (cardNumber.startsWith('5078') || cardNumber.startsWith('6378')) {
-      cardBrand = 'meeza';
-    } else if (cardNumber.startsWith('5') || cardNumber.startsWith('2')) {
-      cardBrand = 'mastercard';
-    } else if (cardNumber.startsWith('4')) {
-      cardBrand = 'visa';
-    }
-
-    const cardLast4 = cardNumber.slice(-4);
-    const transactionId = `AUTH-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const paidAt = new Date().toISOString();
-
-    const receiptEnvelope = encryptAES256GCM(
-      {
-        transactionId,
-        orderNumber,
-        amount,
-        bankName,
-        cardBrand,
-        cardLast4,
-        paidAt,
-      },
-      `payment:${transactionId}`
-    );
-
-    res.json({
-      ok: true,
-      transactionId,
-      bankName,
-      cardBrand,
-      cardLast4,
-      paidAt,
-      receiptEnvelope,
-      receiptSignature: signHmacSha256(`${transactionId}:${amount}:${cardLast4}`),
-    });
-  });
-
-  // 6. Authenticated AES-256-GCM Generic Data Sealing API
+  // 5. Authenticated AES-256-GCM Generic Data Sealing API
   app.post('/api/crypto/seal', sensitiveApiLimiter, checkSameOrigin, async (req, res) => {
     const isAdmin = await verifyAdminRequest(req);
     const token = getBearerToken(req);
@@ -1218,8 +1211,12 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Sultan Mahmud Secure Backend + Frontend listening on port ${PORT}`);
+  });
+  httpServer.on('error', (err) => {
+    console.error('HTTP server listen error:', err);
+    process.exit(1);
   });
 }
 

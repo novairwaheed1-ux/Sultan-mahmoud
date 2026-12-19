@@ -33,7 +33,12 @@ import PullToRefresh from './components/PullToRefresh';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { auth, onAuthStateChanged, fbSignOut } from './lib/firebase';
-import { fetchUserSavedPhone } from './lib/dbService';
+import {
+  type CustomerReview,
+  fetchUserSavedPhone,
+  getRecentReviews,
+  subscribeToReviews,
+} from './lib/dbService';
 import {
   subscribeToCategories,
   subscribeToOffers,
@@ -83,6 +88,7 @@ export default function App() {
   const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'rating'>('default');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [onlyOffers, setOnlyOffers] = useState(false);
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
 
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [spinningItemId, setSpinningItemId] = useState<string | null>(null);
@@ -277,6 +283,15 @@ export default function App() {
       }
     });
 
+    getRecentReviews().then((data) => {
+      if (data && data.length > 0) {
+        setReviews(data);
+      }
+    });
+    const unsubReviews = subscribeToReviews((liveReviews) => {
+      setReviews(liveReviews);
+    });
+
     let eventSource: EventSource | null = null;
     try {
       eventSource = new EventSource('/api/catalog/stream');
@@ -293,6 +308,7 @@ export default function App() {
       unsubCats();
       unsubOffers();
       unsubSettings();
+      unsubReviews();
       if (eventSource) {
         eventSource.close();
       }
@@ -420,10 +436,9 @@ export default function App() {
     [visibleOrderedCategories]
   );
 
-  // Keep activeCategory valid when categories change (preserve 'all' if user chose it)
+  // Keep activeCategory locked to an existing visible category (never 'all')
   useEffect(() => {
     if (
-      activeCategory !== 'all' &&
       visibleOrderedCategories.length > 0 &&
       !visibleOrderedCategories.some((c) => c.id === activeCategory)
     ) {
@@ -475,7 +490,7 @@ export default function App() {
         }
         return false;
       });
-    } else if (activeCategory !== 'all') {
+    } else {
       items = items.filter((item) => item.category === activeCategory);
     }
 
@@ -725,7 +740,7 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen bg-[#101010] text-white flex flex-col selection:bg-[#991B1B] selection:text-white relative overflow-x-hidden font-sans"
+      className="min-h-screen bg-[#111113] text-white flex flex-col selection:bg-[#D92B2B] selection:text-white relative overflow-x-hidden font-sans"
       dir="rtl"
     >
       {/* 1. HEADER / NAVIGATION */}
@@ -763,12 +778,16 @@ export default function App() {
         onExploreMenu={() => scrollToSection('categories-section')}
         onSelectOfferAction={(categoryId, onlyOffersFlag) => {
           setSearchQuery('');
-          if (onlyOffersFlag) {
-            setActiveCategory('all');
-            setOnlyOffers(true);
-          } else if (categoryId) {
-            setOnlyOffers(false);
+          if (categoryId && categoryId !== 'all') {
+            setOnlyOffers(Boolean(onlyOffersFlag));
             setActiveCategory(categoryId);
+          } else {
+            const firstOfferedCat =
+              visibleOrderedCategories.find((c) => Number(c.discountPercent || 0) > 0)?.id ||
+              visibleOrderedCategories[0]?.id ||
+              'shawarma-sandwiches';
+            setActiveCategory(firstOfferedCat);
+            setOnlyOffers(Boolean(onlyOffersFlag));
           }
           scrollToSection('products-section');
         }}
@@ -818,7 +837,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.98 }}
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              className="mb-5 bg-[#181818] border border-red-500/35 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+              className="mb-5 bg-[#1B1C20] border border-[#D92B2B]/40 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5">
                 <Store className="w-5 h-5 text-red-400 shrink-0" />
@@ -834,7 +853,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setOrderType('delivery')}
-                className="text-xs font-bold text-[#BDBDBD] hover:text-white bg-[#242424] px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+                className="text-xs font-bold text-[#BDBDBD] hover:text-white bg-[#23252C] px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
               >
                 تغيير إلى توصيل
               </button>
@@ -843,7 +862,7 @@ export default function App() {
         </AnimatePresence>
 
         {/* Section Title & Search / Filter Toolbar */}
-        <div className="bg-[#161616] border border-white/[0.08] rounded-2xl p-4 sm:p-5 mb-7 space-y-4">
+        <div className="bg-[#16171B] border border-white/[0.08] rounded-2xl p-4 sm:p-5 mb-7 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <span className="text-xs font-semibold text-red-400">
@@ -855,25 +874,23 @@ export default function App() {
               >
                 {searchQuery.trim()
                   ? `نتائج البحث: "${searchQuery.trim()}"`
-                  : activeCategory === 'all'
-                  ? 'جميع أصناف المنيو'
                   : activeCategoryObj?.name || 'أصناف القسم'}
               </h2>
-              {!searchQuery.trim() && activeCategory !== 'all' && activeCategoryObj?.subtitle && (
+              {!searchQuery.trim() && activeCategoryObj?.subtitle && (
                 <p className="text-xs text-[#BDBDBD] mt-1">{activeCategoryObj.subtitle}</p>
               )}
             </div>
 
             {/* Search Input */}
             <div className="relative w-full md:w-96">
-              <div className="relative flex items-center bg-[#101010] border border-white/[0.1] focus-within:border-red-500 rounded-xl px-3.5 py-2.5 transition-colors">
+              <div className="relative flex items-center bg-[#111113] border border-white/[0.1] focus-within:border-[#D92B2B] rounded-xl px-3.5 py-2.5 transition-colors">
                 <Search className="w-4 h-4 text-[#8E8E8E] shrink-0 ml-2.5" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="ابحث عن وجبتك (فراخ، شاورما، بروستد، كريب...)"
+                  placeholder="ابحث عن وجبتك (فرخة، شاورما، بروستد، كريب...)"
                   className="w-full bg-transparent text-white placeholder-[#707070] text-xs sm:text-sm font-medium focus:outline-none"
                 />
                 {searchQuery && (
@@ -881,7 +898,7 @@ export default function App() {
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="مسح البحث"
-                    className="w-6 h-6 rounded-full bg-[#242424] hover:bg-[#323232] flex items-center justify-center text-[#BDBDBD] shrink-0 mr-1 cursor-pointer"
+                    className="w-6 h-6 rounded-full bg-[#23252C] hover:bg-[#32343D] flex items-center justify-center text-[#BDBDBD] shrink-0 mr-1 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -898,8 +915,8 @@ export default function App() {
                 onClick={() => setOnlyAvailable((v) => !v)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                   onlyAvailable
-                    ? 'bg-[#991B1B] border-red-500/50 text-white'
-                    : 'bg-[#202020] border-white/[0.08] text-[#BDBDBD] hover:text-white'
+                    ? 'bg-[#D92B2B] border-red-400 text-white'
+                    : 'bg-[#23252C] border-white/[0.08] text-[#BDBDBD] hover:text-white'
                 }`}
               >
                 المتاح فقط
@@ -910,8 +927,8 @@ export default function App() {
                 onClick={() => setOnlyOffers((v) => !v)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
                   onlyOffers
-                    ? 'bg-[#991B1B] border-red-500/50 text-white'
-                    : 'bg-[#202020] border-white/[0.08] text-[#BDBDBD] hover:text-white'
+                    ? 'bg-[#D92B2B] border-red-400 text-white'
+                    : 'bg-[#23252C] border-white/[0.08] text-[#BDBDBD] hover:text-white'
                 }`}
               >
                 <Tag className="w-3.5 h-3.5" />
@@ -927,7 +944,7 @@ export default function App() {
                     setOnlyOffers(false);
                     setSortBy('default');
                   }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#242424] hover:bg-[#2F2F2F] text-red-400 flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#23252C] hover:bg-[#2F313B] text-red-400 flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>إعادة ضبط الفلاتر</span>
@@ -941,7 +958,7 @@ export default function App() {
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
                 aria-label="ترتيب المنتجات"
-                className="bg-[#101010] border border-white/[0.1] rounded-lg px-3 py-1.5 text-xs text-white outline-none cursor-pointer"
+                className="bg-[#111113] border border-white/[0.1] rounded-lg px-3 py-1.5 text-xs text-white outline-none cursor-pointer"
               >
                 <option value="default">الترتيب الافتراضي</option>
                 <option value="rating">الأعلى تقييماً</option>
@@ -954,8 +971,8 @@ export default function App() {
 
         {/* Empty Search State or Selected Category Product Grid */}
         {filteredItems.length === 0 ? (
-          <div className="w-full bg-[#181818] border border-white/[0.08] rounded-2xl p-10 text-center my-4 flex flex-col items-center">
-            <div className="w-14 h-14 rounded-full bg-[#242424] flex items-center justify-center text-red-400 mb-3">
+          <div className="w-full bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-10 text-center my-4 flex flex-col items-center">
+            <div className="w-14 h-14 rounded-full bg-[#23252C] flex items-center justify-center text-red-400 mb-3">
               <Search className="w-6 h-6" />
             </div>
             <h3 className="text-base font-bold text-white mb-1">
@@ -972,7 +989,7 @@ export default function App() {
                 setOnlyOffers(false);
                 setSortBy('default');
               }}
-              className="px-5 py-2.5 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white text-xs font-bold transition-colors cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold transition-colors cursor-pointer"
             >
               عرض أصناف القسم
             </button>
@@ -1015,6 +1032,7 @@ export default function App() {
       {/* 8. CUSTOMER REVIEWS */}
       <CustomerReviewsSection
         menuItems={menuItems}
+        sharedReviews={reviews}
         currentUser={currentUser}
         onRequireLogin={() => setIsLoginOpen(true)}
       />
@@ -1036,17 +1054,17 @@ export default function App() {
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={() => setIsCartOpen(true)}
-              className="w-full h-14 px-4 rounded-2xl bg-[#991B1B] hover:bg-[#B91C1C] text-white shadow-[0_14px_32px_rgba(0,0,0,0.55)] border border-red-400/30 flex items-center justify-between cursor-pointer transition-colors"
+              className="w-full h-14 px-4 rounded-2xl bg-[#D92B2B] hover:bg-[#EF4444] text-white shadow-[0_14px_32px_rgba(217,43,43,0.35)] border border-red-400/40 flex items-center justify-between cursor-pointer transition-colors"
             >
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-black/25 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-black/15 flex items-center justify-center">
                   <ShoppingBag className="w-4 h-4" />
                 </div>
-                <span className="text-xs font-bold">
+                <span className="text-xs font-extrabold">
                   عرض السلة ({cartItemCount} {cartItemCount === 1 ? 'صنف' : 'أصناف'})
                 </span>
               </div>
-              <span className="text-sm font-bold tabular-nums">{cartSubtotal} ج.م</span>
+              <span className="text-sm font-extrabold tabular-nums">{cartSubtotal} ج.م</span>
             </motion.button>
           </motion.div>
         )}
@@ -1060,6 +1078,9 @@ export default function App() {
             item={selectedItem}
             categories={categories}
             offers={offers}
+            reviews={reviews}
+            currentUser={currentUser}
+            onRequireLogin={() => setIsLoginOpen(true)}
             isFavorite={favoriteIdsSet.has(selectedItem.id)}
             onToggleFavorite={handleToggleFavorite}
             onClose={() => {

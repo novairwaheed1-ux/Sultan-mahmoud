@@ -23,8 +23,8 @@ export default function MotorcycleRider({
       {/* Moving road surface with dashed white lines matching the video frame 00:00 - 00:03 */}
       <div className="absolute inset-0 bg-[#24292E] rounded-3xl overflow-hidden shadow-inner border border-slate-700/50">
         {/* Road texture and side road curbs */}
-        <div className="absolute inset-y-0 left-0 w-2.5 bg-yellow-500/80 border-r border-yellow-600" />
-        <div className="absolute inset-y-0 right-0 w-2.5 bg-yellow-500/80 border-l border-yellow-600" />
+        <div className="absolute inset-y-0 left-0 w-2.5 bg-[#D92B2B]/80 border-r border-red-800" />
+        <div className="absolute inset-y-0 right-0 w-2.5 bg-[#D92B2B]/80 border-l border-red-800" />
 
         {/* Animated Dashed Road Center Line */}
         <motion.div
@@ -71,15 +71,15 @@ export default function MotorcycleRider({
         className="relative z-10 flex flex-col items-center"
       >
         {/* Headlight beam on road */}
-        <div className="absolute -top-10 w-20 h-16 bg-gradient-to-t from-yellow-300/40 via-yellow-100/20 to-transparent blur-md rounded-t-full pointer-events-none" />
+        <div className="absolute -top-10 w-20 h-16 bg-gradient-to-t from-white/30 via-red-100/15 to-transparent blur-md rounded-t-full pointer-events-none" />
 
         {/* Front Wheel & Mudguard */}
         <div className="relative z-10 flex flex-col items-center">
           <div className="w-5 h-10 bg-slate-900 rounded-full border-2 border-slate-700 shadow-lg flex items-center justify-center">
             <div className="w-1.5 h-6 bg-slate-500/50 rounded-full" />
           </div>
-          {/* Red Mudguard */}
-          <div className="w-7 h-4 bg-[#FF3B30] -mt-3 rounded-t-full border border-red-700 shadow-sm" />
+          {/* Crimson Mudguard */}
+          <div className="w-7 h-4 bg-[#D92B2B] -mt-3 rounded-t-full border border-red-800 shadow-sm" />
         </div>
 
         {/* Handlebars with Side Mirrors and Headlight */}
@@ -91,8 +91,8 @@ export default function MotorcycleRider({
           <div className="w-8 h-2 bg-slate-800 rounded-l-full border-t border-slate-600" />
           
           {/* Headlamp center */}
-          <div className="w-6 h-5 bg-[#FF3B30] rounded-full border border-red-600 flex items-center justify-center shadow-md z-30">
-            <div className="w-3.5 h-3.5 bg-yellow-200 rounded-full border border-yellow-400 shadow-[0_0_8px_rgba(255,230,0,0.8)]" />
+          <div className="w-6 h-5 bg-[#D92B2B] rounded-full border border-red-700 flex items-center justify-center shadow-md z-30">
+            <div className="w-3.5 h-3.5 bg-white rounded-full border border-red-200 shadow-[0_0_8px_rgba(255,255,255,0.85)]" />
           </div>
 
           {/* Right Handlebar */}
@@ -105,7 +105,7 @@ export default function MotorcycleRider({
         {/* Courier Driver (Helmet, Shoulders, Jacket) from top view */}
         <div className="relative z-30 flex flex-col items-center -mt-2">
           {/* Rider Helmet */}
-          <div className="relative w-11 h-12 bg-gradient-to-b from-[#FF3B30] to-[#D32F2F] rounded-full shadow-lg border border-red-700 flex flex-col items-center pt-1.5">
+          <div className="relative w-11 h-12 bg-gradient-to-b from-[#D92B2B] to-[#991B1B] rounded-full shadow-lg border border-red-800 flex flex-col items-center pt-1.5">
             {/* Glossy highlight on helmet */}
             <div className="w-7 h-2 bg-white/40 rounded-full -mb-0.5" />
             
@@ -115,26 +115,26 @@ export default function MotorcycleRider({
             </div>
           </div>
 
-          {/* Red Rider Jacket & Shoulders */}
-          <div className="w-14 h-9 bg-[#E53935] rounded-t-2xl -mt-3.5 border-t border-red-400 shadow-md relative flex justify-between px-1 pt-2">
+          {/* Crimson Rider Jacket & Shoulders */}
+          <div className="w-14 h-9 bg-[#D92B2B] rounded-t-2xl -mt-3.5 border-t border-red-400 shadow-md relative flex justify-between px-1 pt-2">
             {/* Arms holding handlebars */}
-            <div className="w-2.5 h-6 bg-[#C62828] rounded-l-md transform -rotate-12 -mt-3" />
-            <div className="w-2.5 h-6 bg-[#C62828] rounded-r-md transform rotate-12 -mt-3" />
+            <div className="w-2.5 h-6 bg-[#991B1B] rounded-l-md transform -rotate-12 -mt-3" />
+            <div className="w-2.5 h-6 bg-[#991B1B] rounded-r-md transform rotate-12 -mt-3" />
           </div>
         </div>
 
         {/* Scooter Body & Seat */}
-        <div className="relative z-15 w-12 h-14 bg-[#FF3B30] rounded-b-2xl -mt-3 border-x border-b border-red-700 shadow-xl flex flex-col items-center pt-1">
+        <div className="relative z-15 w-12 h-14 bg-[#D92B2B] rounded-b-2xl -mt-3 border-x border-b border-red-800 shadow-xl flex flex-col items-center pt-1">
           {/* Black Scooter Seat */}
           <div className="w-8 h-8 bg-slate-900 rounded-xl border border-slate-700 shadow-inner" />
           
-          {/* Rear Delivery Box / Parcel carrier from the video */}
+          {/* Rear Delivery Box / Parcel carrier */}
           <div className="w-10 h-7 bg-[#2E3440] rounded-lg border-2 border-slate-600 shadow-md mt-0.5 flex items-center justify-center relative">
-            <div className="w-5 h-3 bg-[#FF3B30] rounded-sm flex items-center justify-center text-[7px] font-black text-white">
-              P
+            <div className="w-5 h-3 bg-[#D92B2B] rounded-sm flex items-center justify-center text-[7px] font-black text-white">
+              S
             </div>
             {/* Taillight */}
-            <div className="absolute -bottom-1 w-5 h-1.5 bg-red-500 rounded-full shadow-[0_0_6px_rgba(255,0,0,0.9)]" />
+            <div className="absolute -bottom-1 w-5 h-1.5 bg-red-500 rounded-full shadow-[0_0_6px_rgba(239,68,68,0.95)]" />
           </div>
         </div>
 

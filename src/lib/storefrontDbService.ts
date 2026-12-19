@@ -25,6 +25,22 @@ function isFirestoreAdminSignedIn(): boolean {
   return Boolean(u && u.emailVerified && u.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 }
 
+function normalizeCategoriesFromFirestore(list: Category[]): Category[] {
+  const defaultMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c]));
+  return list
+    .filter((c) => c.id !== 'all')
+    .map((c) => {
+      const def = defaultMap.get(c.id);
+      if (c.id === 'shawarma-meals' && (!c.image || c.image === '/images/categories/syrian.jpeg')) {
+        return { ...c, image: def?.image || '/assets/aistudio/Unknown-13_180cecda.webp' };
+      }
+      if (c.id === 'shawarma-weight' && (!c.image || c.image === '/images/categories/syrian.jpeg')) {
+        return { ...c, image: def?.image || '/assets/aistudio/Unknown-12_694dfbcf.webp' };
+      }
+      return c;
+    });
+}
+
 // ================================
 // Categories Service
 // ================================
@@ -35,7 +51,8 @@ export async function fetchCategoriesFromFirestore(): Promise<Category[]> {
     if (snap.empty) return DEFAULT_CATEGORIES;
     const list: Category[] = [];
     snap.forEach((d) => list.push({ id: d.id, ...(d.data() as any) }));
-    return list.length > 0 ? list : DEFAULT_CATEGORIES;
+    const normalized = normalizeCategoriesFromFirestore(list);
+    return normalized.length > 0 ? normalized : DEFAULT_CATEGORIES;
   } catch {
     return DEFAULT_CATEGORIES;
   }
@@ -81,7 +98,8 @@ export function subscribeToCategories(
         }
         const list: Category[] = [];
         snap.forEach((d) => list.push({ id: d.id, ...(d.data() as any) }));
-        onUpdate(list.length > 0 ? list : DEFAULT_CATEGORIES);
+        const normalized = normalizeCategoriesFromFirestore(list);
+        onUpdate(normalized.length > 0 ? normalized : DEFAULT_CATEGORIES);
       },
       () => {
         onUpdate(DEFAULT_CATEGORIES);
@@ -103,7 +121,7 @@ export async function saveCategoryToFirestore(category: Category): Promise<void>
         id: category.id,
         name: category.name.trim(),
         subtitle: (category.subtitle || '').trim(),
-        image: category.image || '/images/categories/syrian.jpeg',
+        image: category.image || '/assets/aistudio/Unknown-13_180cecda.webp',
         icon: category.icon || '/dishes/grill_chicken.webp',
         sortOrder: Number(category.sortOrder ?? 1),
         visible: category.visible !== false,
@@ -203,12 +221,34 @@ export async function deleteOfferFromFirestore(offerId: string): Promise<void> {
 // ================================
 function normalizeLegacySiteSettings(raw: Partial<SiteSettings>): SiteSettings {
   const merged: SiteSettings = { ...DEFAULT_SITE_SETTINGS, ...raw };
+  const cleanSecondary =
+    merged.secondaryPhone && merged.secondaryPhone.replace(/\D/g, '').includes('01284423494')
+      ? ''
+      : merged.secondaryPhone || '';
+  const cleanWhatsapp =
+    !merged.whatsappPhone || merged.whatsappPhone.replace(/\D/g, '').includes('01284423494')
+      ? DEFAULT_SITE_SETTINGS.whatsappPhone
+      : merged.whatsappPhone;
+  const cleanContact =
+    !merged.contactPhone || merged.contactPhone.replace(/\D/g, '').includes('01284423494')
+      ? DEFAULT_SITE_SETTINGS.contactPhone
+      : merged.contactPhone;
+
   return {
     ...merged,
+    contactPhone: cleanContact,
+    secondaryPhone: cleanSecondary,
+    whatsappPhone: cleanWhatsapp,
+    heroOfferEnabled: Boolean(merged.heroOfferEnabled),
+    heroOfferBadgeText:
+      merged.heroOfferBadgeText && merged.heroOfferBadgeText.trim().length > 0
+        ? merged.heroOfferBadgeText
+        : DEFAULT_SITE_SETTINGS.heroOfferBadgeText,
     heroTitle:
       !merged.heroTitle ||
       merged.heroTitle.includes('البحرية') ||
-      merged.heroTitle.includes('السمكي')
+      merged.heroTitle.includes('السمكي') ||
+      merged.heroTitle === 'أصل المذاق السوري الأصيل'
         ? DEFAULT_SITE_SETTINGS.heroTitle
         : merged.heroTitle,
     heroSubtitle:

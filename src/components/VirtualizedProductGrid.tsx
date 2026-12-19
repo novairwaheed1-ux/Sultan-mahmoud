@@ -127,7 +127,7 @@ export const VirtualizedProductGrid: React.FC<VirtualizedProductGridProps> = Rea
 
         {renderedCount < items.length && (
           <div ref={sentinelRef} className="h-10 w-full flex items-center justify-center my-4">
-            <div className="w-6 h-6 rounded-full border-2 border-red-500 border-t-transparent animate-spin" />
+            <div className="w-6 h-6 rounded-full border-2 border-[#D92B2B] border-t-transparent animate-spin" />
           </div>
         )}
       </div>

@@ -105,7 +105,12 @@
           "enum": ["received", "preparing", "on_the_way", "delivered", "cancelled"]
         },
         "paymentMethod": { "type": "string" },
-        "paymentStatus": { "type": "string" },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid", "pending_verification", "pending", "cash_on_delivery", "rejected"]
+        },
+        "paymentRejectionReason": { "type": "string", "maxLength": 350 },
+        "paymentDetails": { "type": "object" },
         "clientTimestamp": { "type": "number" },
         "createdAtIso": { "type": "string" }
       },

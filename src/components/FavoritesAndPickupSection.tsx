@@ -33,7 +33,7 @@ export default function FavoritesAndPickupSection({
       viewport={{ once: true, amount: 'some' }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
       id="favorites-pickup-section"
-      className="w-full bg-[#101010] py-8 border-b border-white/[0.06]"
+      className="w-full bg-[#111113] py-8 border-b border-white/[0.06]"
       dir="rtl"
     >
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
@@ -44,13 +44,13 @@ export default function FavoritesAndPickupSection({
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true, amount: 'some' }}
             transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 sm:p-6 flex flex-col justify-between"
+            className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 sm:p-6 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#991B1B]/20 border border-red-500/30 flex items-center justify-center text-red-400">
-                    <Heart className="w-4.5 h-4.5 fill-red-500 text-red-500" />
+                  <div className="w-9 h-9 rounded-xl bg-[#D92B2B]/15 border border-red-500/35 flex items-center justify-center text-red-400">
+                    <Heart className="w-4.5 h-4.5 fill-[#D92B2B] text-[#D92B2B]" />
                   </div>
                   <div>
                     <h2
@@ -99,12 +99,12 @@ export default function FavoritesAndPickupSection({
                           exit={{ opacity: 0, scale: 0.9 }}
                           whileHover={{ y: -2 }}
                           transition={{ duration: 0.2 }}
-                          className="bg-[#202020] hover:bg-[#262626] border border-white/[0.08] rounded-xl p-2.5 flex items-center gap-3 transition-colors"
+                          className="bg-[#23252C] hover:bg-[#2A2D36] border border-white/[0.08] rounded-xl p-2.5 flex items-center gap-3 transition-colors"
                         >
                           <button
                             type="button"
                             onClick={() => onSelectDish(item)}
-                            className="w-14 h-14 rounded-lg bg-[#141414] shrink-0 p-1 flex items-center justify-center cursor-pointer"
+                            className="w-14 h-14 rounded-lg bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] shrink-0 p-1 flex items-center justify-center cursor-pointer"
                           >
                             <LazyImage
                               src={item.image}
@@ -117,7 +117,7 @@ export default function FavoritesAndPickupSection({
                             <button
                               type="button"
                               onClick={() => onSelectDish(item)}
-                              className="block text-xs sm:text-sm font-bold text-white truncate hover:text-red-400 transition-colors cursor-pointer text-right w-full"
+                              className="block text-xs sm:text-sm font-bold text-white truncate hover:text-red-300 transition-colors cursor-pointer text-right w-full"
                             >
                               {item.name}
                             </button>
@@ -140,7 +140,7 @@ export default function FavoritesAndPickupSection({
                               disabled={unavailable}
                               onClick={() => onQuickAddFavorite(item)}
                               aria-label={`إضافة ${item.name} للسلة`}
-                              className="w-8 h-8 rounded-lg bg-[#991B1B] hover:bg-[#B91C1C] disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-lg bg-[#D92B2B] hover:bg-[#EF4444] disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Plus className="w-4 h-4" />
                             </motion.button>
@@ -149,7 +149,7 @@ export default function FavoritesAndPickupSection({
                               whileTap={{ scale: 0.88 }}
                               onClick={() => onToggleFavorite(item.id)}
                               aria-label={`إزالة ${item.name} من المفضلة`}
-                              className="w-8 h-8 rounded-lg bg-[#161616] hover:bg-[#2A2A2A] text-[#BDBDBD] hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-lg bg-[#16171B] hover:bg-[#2C2E36] text-[#BDBDBD] hover:text-red-300 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </motion.button>
@@ -170,13 +170,13 @@ export default function FavoritesAndPickupSection({
             viewport={{ once: true, amount: 'some' }}
             whileHover={{ y: -3 }}
             transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-gradient-to-br from-[#1C1214] via-[#181818] to-[#141414] border border-red-900/40 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5 relative overflow-hidden group"
+            className="bg-gradient-to-br from-[#221215] via-[#1B1C20] to-[#16171B] border border-[#D92B2B]/30 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5 relative overflow-hidden group"
           >
             <motion.div
               aria-hidden="true"
               animate={{ scale: [0.95, 1.12, 0.95], opacity: [0.35, 0.6, 0.35] }}
               transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute -left-12 -bottom-12 w-48 h-48 rounded-full bg-[#991B1B]/20 blur-2xl pointer-events-none"
+              className="absolute -left-12 -bottom-12 w-48 h-48 rounded-full bg-[#D92B2B]/15 blur-2xl pointer-events-none"
             />
 
             <div className="relative z-10 space-y-3">
@@ -185,7 +185,7 @@ export default function FavoritesAndPickupSection({
                   <motion.div
                     animate={{ y: [0, -3, 0] }}
                     transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
-                    className="w-10 h-10 rounded-xl bg-[#991B1B] text-white flex items-center justify-center shadow-lg shadow-red-950/50"
+                    className="w-10 h-10 rounded-xl bg-[#D92B2B] text-white flex items-center justify-center shadow-lg shadow-red-950/40"
                   >
                     <Store className="w-5 h-5" />
                   </motion.div>
@@ -222,7 +222,7 @@ export default function FavoritesAndPickupSection({
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={onStartPickupOrder}
-                className="h-11 px-6 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-red-950/40 transition-colors cursor-pointer"
+                className="h-11 px-6 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-red-950/35 transition-colors cursor-pointer"
               >
                 <span>اطلب للاستلام من المطعم</span>
                 <ArrowLeft className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-1" />

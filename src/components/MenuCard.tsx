@@ -79,11 +79,11 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
       className="menu-card menu-card-wrapper w-full select-none cursor-pointer group will-change-transform"
       dir="rtl"
     >
-      <div className="relative h-full bg-[#202020] group-hover:bg-[#252525] transition-colors duration-200 ease-out rounded-2xl border border-white/[0.08] group-hover:border-white/15 shadow-lg shadow-black/30 p-3.5 sm:p-4 flex flex-col justify-between">
+      <div className="relative h-full bg-[#1B1C20] group-hover:bg-[#23252C] transition-colors duration-200 ease-out rounded-2xl border border-white/[0.08] group-hover:border-white/15 shadow-lg shadow-black/35 p-3.5 sm:p-4 flex flex-col justify-between">
         {/* Top Row: Discount Badge + Favorite Button */}
-        <div className="relative w-full aspect-[4/3] rounded-xl bg-gradient-to-b from-[#171717] to-[#121212] border border-white/[0.05] p-3 flex items-center justify-center overflow-visible">
+        <div className="relative w-full aspect-[4/3] rounded-xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.05] p-3 flex items-center justify-center overflow-visible">
           {pricing.discountPercent > 0 && !isUnavailable && (
-            <span className="absolute top-2.5 right-2.5 z-20 bg-[#DC2626] text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow tabular-nums">
+            <span className="absolute top-2.5 right-2.5 z-20 bg-[#D92B2B] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow tabular-nums">
               -{pricing.discountPercent}%
             </span>
           )}
@@ -102,18 +102,18 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
                 onToggleFavorite(item.id);
               }}
               aria-label={isFavorite ? `إزالة ${item.name} من المفضلة` : `إضافة ${item.name} للمفضلة`}
-              className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-lg bg-[#101010]/80 hover:bg-[#101010] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
+              className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-lg bg-[#111113]/80 hover:bg-[#111113] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
             >
               <Heart
                 className={`w-4 h-4 transition-colors ${
-                  isFavorite ? 'text-red-500 fill-red-500' : 'text-[#BDBDBD] hover:text-white'
+                  isFavorite ? 'text-[#D92B2B] fill-[#D92B2B]' : 'text-[#BDBDBD] hover:text-white'
                 }`}
               />
             </button>
           )}
 
           <div
-            className={`w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center group-hover:scale-[1.1] group-hover:-translate-y-1 transition-transform duration-150 ease-out drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)] ${
+            className={`w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center group-hover:scale-[1.1] group-hover:-translate-y-1 transition-transform duration-150 ease-out drop-shadow-[0_14px_22px_rgba(0,0,0,0.6)] ${
               isSpinning ? 'animate-spin' : ''
             } ${isUnavailable ? 'opacity-45 grayscale' : ''}`}
           >
@@ -127,10 +127,10 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
           </div>
         </div>
 
-        {/* Straight thin red line directly below the product image (stays active while hovering card) */}
+        {/* Straight thin crimson line directly below the product image */}
         <div
           aria-hidden="true"
-          className="w-24 sm:w-28 h-[2px] bg-red-600 rounded-full mx-auto mt-2.5 mb-1.5 scale-x-0 opacity-0 group-hover:scale-x-100 group-hover:opacity-100 transition-all duration-150 ease-out origin-center"
+          className="w-24 sm:w-28 h-[2px] bg-[#D92B2B] rounded-full mx-auto mt-2.5 mb-1.5 scale-x-0 opacity-0 group-hover:scale-x-100 group-hover:opacity-100 transition-all duration-150 ease-out origin-center"
         />
 
         {/* Title and Description */}
@@ -167,7 +167,7 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
               if (!isUnavailable) onAdd(e);
             }}
             aria-label={`إضافة ${item.name} إلى السلة`}
-            className="w-10 h-10 rounded-xl bg-[#991B1B] hover:bg-[#DC2626] disabled:bg-neutral-800 disabled:text-neutral-500 disabled:cursor-not-allowed active:scale-90 text-white font-bold flex items-center justify-center shadow-md shadow-red-950/40 transition-all cursor-pointer"
+            className="w-10 h-10 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-500 disabled:cursor-not-allowed active:scale-90 text-white font-bold flex items-center justify-center shadow-md shadow-red-950/35 transition-all cursor-pointer"
           >
             <Plus className="w-5 h-5 stroke-[2.5]" />
           </button>

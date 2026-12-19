@@ -175,12 +175,12 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96, y: 12 }}
       transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-      className="relative w-full max-w-md bg-[#161616] border border-white/[0.1] rounded-3xl p-6 sm:p-7 shadow-[0_28px_70px_rgba(0,0,0,0.75)] text-white overflow-hidden"
+      className="relative w-full max-w-md bg-[#16171B] border border-white/[0.1] rounded-3xl p-6 sm:p-7 shadow-[0_28px_70px_rgba(0,0,0,0.75)] text-white overflow-hidden"
     >
-      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#991B1B] to-transparent" />
+      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#D92B2B] to-transparent" />
 
       <div className="flex flex-col items-center text-center mb-6">
-        <div className="w-14 h-14 rounded-2xl bg-[#991B1B]/20 border border-red-500/35 flex items-center justify-center text-red-400 mb-3">
+        <div className="w-14 h-14 rounded-2xl bg-[#D92B2B]/15 border border-red-500/35 flex items-center justify-center text-red-400 mb-3">
           {needsSetup && showPasscodeForm ? (
             <KeyRound className="w-7 h-7 stroke-[2]" />
           ) : (
@@ -242,7 +242,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         <button
           type="button"
           onClick={() => setShowPasscodeForm((prev) => !prev)}
-          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#202020] hover:bg-[#262626] border border-white/[0.08] text-xs font-semibold text-[#BDBDBD] hover:text-white transition-colors cursor-pointer"
+          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#23252C] hover:bg-[#2C2E36] border border-white/[0.08] text-xs font-semibold text-[#BDBDBD] hover:text-white transition-colors cursor-pointer"
         >
           <span>أو الدخول برمز مرور الإدارة</span>
           {showPasscodeForm ? (
@@ -258,7 +258,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         <div className="mt-4 pt-4 border-t border-white/[0.08]">
           {isCheckingStatus ? (
             <div className="py-5 flex flex-col items-center justify-center gap-2.5 text-[#BDBDBD] text-xs">
-              <div className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-[#D92B2B] border-t-transparent rounded-full animate-spin" />
               <span>جاري التحقق من الخادم...</span>
             </div>
           ) : (
@@ -279,7 +279,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                       if (errorMessage) setErrorMessage('');
                     }}
                     placeholder={needsSetup ? '8 أحرف أو أرقام على الأقل...' : 'أدخل كلمة مرور الإدارة...'}
-                    className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 text-white placeholder-[#707070] rounded-xl pr-10 pl-11 py-3 text-sm transition-all outline-none"
+                    className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] focus:ring-2 focus:ring-red-500/20 text-white placeholder-[#707070] rounded-xl pr-10 pl-11 py-3 text-sm transition-all outline-none"
                   />
                   <button
                     type="button"
@@ -309,7 +309,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                         if (errorMessage) setErrorMessage('');
                       }}
                       placeholder="أعد كتابة كلمة المرور..."
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 text-white placeholder-[#707070] rounded-xl pr-10 pl-4 py-3 text-sm transition-all outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] focus:ring-2 focus:ring-red-500/20 text-white placeholder-[#707070] rounded-xl pr-10 pl-4 py-3 text-sm transition-all outline-none"
                     />
                   </div>
                 </div>
@@ -318,7 +318,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
               <button
                 type="submit"
                 disabled={isLoading || isSuccess}
-                className="w-full bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold py-3 px-4 rounded-xl transition-all active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2 text-sm disabled:opacity-60"
+                className="w-full bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold py-3 px-4 rounded-xl transition-all active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2 text-sm disabled:opacity-60"
               >
                 {isLoading ? (
                   <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -338,7 +338,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-4 flex items-center gap-2 p-3 rounded-xl bg-red-500/15 border border-red-500/35 text-red-300 text-xs font-medium"
+          className="mt-4 flex items-center gap-2 p-3 rounded-xl bg-red-500/15 border border-red-500/35 text-red-200 text-xs font-medium"
         >
           <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
           <span>{errorMessage}</span>
@@ -353,7 +353,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="px-3.5 py-2 bg-[#202020] hover:bg-[#2a2a2a] border border-white/[0.08] text-[#BDBDBD] hover:text-white rounded-xl font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5"
+          className="px-3.5 py-2 bg-[#23252C] hover:bg-[#2C2E36] border border-white/[0.08] text-[#BDBDBD] hover:text-white rounded-xl font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5"
         >
           <Home className="w-3.5 h-3.5" />
           <span>{embeddedMode ? 'العودة للمتجر' : 'إلغاء'}</span>
@@ -365,7 +365,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   if (embeddedMode) {
     return (
       <div
-        className="min-h-screen bg-[#101010] flex items-center justify-center p-4"
+        className="min-h-screen bg-[#111113] flex items-center justify-center p-4"
         dir="rtl"
       >
         {cardBody}

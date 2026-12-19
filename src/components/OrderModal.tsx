@@ -7,7 +7,6 @@ import {
   MapPin,
   CreditCard,
   Banknote,
-  Smartphone,
   Truck,
   Store,
   AlertCircle,
@@ -19,6 +18,11 @@ import {
   CheckCircle2,
   ChefHat,
   Radio,
+  Upload,
+  Image as ImageIcon,
+  Trash2,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import type {
   CartItem,
@@ -32,10 +36,11 @@ import {
   saveOrderToHistory,
   getStoredOrders,
   updateStoredOrderStatus,
+  updateStoredOrderPaymentStatus,
 } from '../utils/orderStorage';
 import { subscribeToLiveOrder, updateOrderStatusInFirestore } from '../lib/dbService';
 import { DEFAULT_DELIVERY_FEE, DEFAULT_SITE_SETTINGS } from '../data/storeDefaults';
-import PaymentGatewayModal from './PaymentGatewayModal';
+import { compressReceiptImage } from '../utils/imageFilter';
 
 type LiveOrderStage = 'preparing' | 'on_the_way' | 'delivered';
 
@@ -44,72 +49,6 @@ function normalizeOrderStatus(raw?: string): LiveOrderStage {
   if (raw === 'on_the_way') return 'on_the_way';
   return 'preparing';
 }
-
-export interface WalletProviderItem {
-  id: 'vodafone' | 'orange' | 'etisalat' | 'fawry' | 'halan' | 'mashreq' | 'instapay';
-  name: string;
-  shortName: string;
-  ussd?: string;
-  color: string;
-  instruction: string;
-}
-
-export const WALLET_PROVIDERS: WalletProviderItem[] = [
-  {
-    id: 'vodafone',
-    name: 'فودافون كاش',
-    shortName: 'Vodafone',
-    ussd: '*9*7*01284423494*{amount}#',
-    color: '#e60000',
-    instruction: 'تحويل كاش مباشر إلى رقم 01284423494 أو عبر كود الاتصال السريع',
-  },
-  {
-    id: 'orange',
-    name: 'أورانج كاش',
-    shortName: 'Orange',
-    ussd: '*115*1*01284423494*{amount}#',
-    color: '#ff6600',
-    instruction: 'تحويل لمحفظة أورانج كاش على الرقم 01284423494',
-  },
-  {
-    id: 'etisalat',
-    name: 'اتصالات كاش',
-    shortName: 'Etisalat',
-    ussd: '*777*1*01284423494*{amount}#',
-    color: '#76b900',
-    instruction: 'تحويل لمحفظة اتصالات كاش على الرقم 01284423494',
-  },
-  {
-    id: 'fawry',
-    name: 'فوري / فوري باي',
-    shortName: 'Fawry',
-    color: '#fdb913',
-    instruction: 'تحويل فوري لمحفظة فوري باي على الرقم 01284423494 أو كود الخدمة المعتمد',
-  },
-  {
-    id: 'halan',
-    name: 'حالاً (Halan)',
-    shortName: 'Halan',
-    color: '#2a52be',
-    instruction: 'تحويل مباشر من تطبيق حالاً إلى رقم المحفظة 01284423494',
-  },
-  {
-    id: 'mashreq',
-    name: 'محفظة بنك المشرق',
-    shortName: 'Mashreq',
-    color: '#e65c00',
-    instruction: 'تحويل مباشر من محفظة المشرق نيو إلى الرقم 01284423494',
-  },
-  {
-    id: 'instapay',
-    name: 'إنستاباي (InstaPay)',
-    shortName: 'InstaPay',
-    color: '#5b21b6',
-    instruction: 'تحويل لحظي فوري ومجاني عبر تطبيق إنستاباي إلى رقم الهاتف 01284423494',
-  },
-];
-
-export type WalletType = WalletProviderItem['id'];
 
 interface OrderModalProps {
   isOpen: boolean;
@@ -144,6 +83,7 @@ export default function OrderModal({
   const [isConfirmingReceipt, setIsConfirmingReceipt] = useState(false);
 
   const submitLockRef = useRef(false);
+  const receiptInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -199,6 +139,18 @@ export default function OrderModal({
           })
         );
         updateStoredOrderStatus(targetId, normalized);
+        const livePaymentStatus =
+          liveData?.paymentStatus || liveData?.paymentDetails?.status;
+        if (
+          livePaymentStatus === 'paid' ||
+          livePaymentStatus === 'rejected' ||
+          livePaymentStatus === 'pending_verification' ||
+          livePaymentStatus === 'cash_on_delivery'
+        ) {
+          const liveRejectionReason =
+            liveData?.paymentRejectionReason || liveData?.paymentDetails?.rejectionReason;
+          updateStoredOrderPaymentStatus(targetId, livePaymentStatus, liveRejectionReason);
+        }
       },
       () => {
         setIsLiveSynced(false);
@@ -214,22 +166,28 @@ export default function OrderModal({
   const [floorApartment, setFloorApartment] = useState('');
   const [notes, setNotes] = useState('');
 
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'wallet' | 'card'>('cash');
-  const [selectedWallet, setSelectedWallet] = useState<WalletType>('vodafone');
-  const [walletSenderNumber, setWalletSenderNumber] = useState('');
-  const [walletRefCode, setWalletRefCode] = useState('');
-  const [isPaymentGatewayOpen, setIsPaymentGatewayOpen] = useState(false);
-  const [electronicPaymentResult, setElectronicPaymentResult] = useState<PaymentDetails | null>(
-    null
-  );
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bank_transfer'>('cash');
+  const [transferReference, setTransferReference] = useState('');
+  const [receiptProofImage, setReceiptProofImage] = useState<string | null>(null);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
 
-  const RESTAURANT_TRANSFER_PHONE = settings.secondaryPhone || '01284423494';
-  const RESTAURANT_WHATSAPP_PHONE = (settings.whatsappPhone || '201284423494').replace(/\D/g, '');
+  const rawContact =
+    settings.contactPhone && !settings.contactPhone.includes('01284423494')
+      ? settings.contactPhone
+      : DEFAULT_SITE_SETTINGS.contactPhone;
+  const RESTAURANT_TRANSFER_PHONE = rawContact || '01097646318';
+
+  const rawWhatsapp =
+    settings.whatsappPhone && !settings.whatsappPhone.includes('01284423494')
+      ? settings.whatsappPhone
+      : DEFAULT_SITE_SETTINGS.whatsappPhone;
+  const RESTAURANT_WHATSAPP_PHONE = (rawWhatsapp || '201097646318').replace(/\D/g, '');
 
   const [errors, setErrors] = useState<{
     customerName?: string;
     phone?: string;
     address?: string;
+    receiptProof?: string;
   }>({});
 
   const [copiedNumber, setCopiedNumber] = useState(false);
@@ -275,7 +233,12 @@ export default function OrderModal({
   const grandTotal = subtotal + deliveryFee;
 
   const validateForm = () => {
-    const newErrors: { customerName?: string; phone?: string; address?: string } = {};
+    const newErrors: {
+      customerName?: string;
+      phone?: string;
+      address?: string;
+      receiptProof?: string;
+    } = {};
 
     const trimmedName = customerName.trim();
     if (!trimmedName || trimmedName.length < 2) {
@@ -312,8 +275,31 @@ export default function OrderModal({
       }
     }
 
+    if (paymentMethod === 'bank_transfer' && !receiptProofImage) {
+      newErrors.receiptProof =
+        'يرجى رفع صورة إيصال التحويل البنكي / الفيزا الخارجي لإتمام وتأكيد الطلب';
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
+  };
+
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingReceipt(true);
+    setErrors((prev) => ({ ...prev, receiptProof: undefined }));
+    try {
+      const compressed = await compressReceiptImage(file, 900, 140000);
+      setReceiptProofImage(compressed);
+    } catch {
+      setErrors((prev) => ({
+        ...prev,
+        receiptProof: 'تعذر قراءة الصورة، يرجى اختيار صورة واضحة بصيغة JPG أو PNG.',
+      }));
+    } finally {
+      setIsUploadingReceipt(false);
+    }
   };
 
   const copyTransferNumber = () => {
@@ -322,21 +308,12 @@ export default function OrderModal({
     setTimeout(() => setCopiedNumber(false), 2000);
   };
 
-  const createWhatsAppOrderUrl = (payment?: PaymentDetails) => {
+  const createWhatsAppOrderUrl = () => {
     let paymentLabel = orderType === 'pickup' ? 'كاش عند الاستلام من المطعم' : 'كاش عند الاستلام';
-    if (paymentMethod === 'card') {
-      const p = payment || electronicPaymentResult;
-      paymentLabel = p
-        ? `مدفوع إلكترونياً بالفيزا (${p.bankName || 'البنك المعتمد'} - مرجع: ${p.transactionId})`
-        : 'فيزا / بطاقة بنكية';
-    } else if (paymentMethod === 'wallet') {
-      const wObj = WALLET_PROVIDERS.find((w) => w.id === selectedWallet);
-      paymentLabel = `تحويل محفظة إلكترونية (${wObj?.name || 'كاش'})\n• الرقم المحول إليه: ${RESTAURANT_TRANSFER_PHONE}`;
-      if (walletSenderNumber.trim()) {
-        paymentLabel += `\n• رقم المحفظة المحول منها: ${walletSenderNumber.trim()}`;
-      }
-      if (walletRefCode.trim()) {
-        paymentLabel += `\n• رقم العملية / المرجع: ${walletRefCode.trim()}`;
+    if (paymentMethod === 'bank_transfer') {
+      paymentLabel = `فيزا / تحويل بنكي خارج الموقع (بانتظار مراجعة الإيصال المرفق)\n• الرقم / الحساب المحول إليه: ${RESTAURANT_TRANSFER_PHONE}`;
+      if (transferReference.trim()) {
+        paymentLabel += `\n• مرجع التحويل: ${transferReference.trim()}`;
       }
     }
 
@@ -388,7 +365,7 @@ export default function OrderModal({
 
   const buildOrderRecord = (
     paymentLabel: string,
-    pStatus: 'paid' | 'pending' | 'cash_on_delivery',
+    pStatus: 'paid' | 'pending_verification' | 'cash_on_delivery',
     pDetails?: PaymentDetails
   ): OrderRecord => {
     const newOrderId = `ord_${Date.now()}`;
@@ -444,47 +421,9 @@ export default function OrderModal({
     };
   };
 
-  const handleOpenCardGateway = () => {
-    if (!validateForm()) return;
-    setIsPaymentGatewayOpen(true);
-  };
-
-  const handlePaymentGatewaySuccess = (paymentDetails: PaymentDetails) => {
-    setElectronicPaymentResult(paymentDetails);
-    setIsPaymentGatewayOpen(false);
-    if (submitLockRef.current) return;
-    submitLockRef.current = true;
-
-    try {
-      const orderRecord = buildOrderRecord(
-        `فيزا إلكترونية (${paymentDetails.bankName || 'البنك المعتمد'})`,
-        'paid',
-        paymentDetails
-      );
-      setActiveOrderId(orderRecord.id);
-      setLiveOrderStatus('preparing');
-      setIsOrderReceived(false);
-      saveOrderToHistory(orderRecord);
-    } catch (e) {
-      console.error('Error saving paid order record:', e);
-    }
-
-    try {
-      window.open(createWhatsAppOrderUrl(paymentDetails), '_blank');
-    } catch {}
-
-    setStep('tracking');
-    onOrderCompleted();
-  };
-
   const handleConfirmOrder = () => {
     if (submitLockRef.current || isSubmitting) return;
     if (!validateForm()) return;
-
-    if (paymentMethod === 'card' && !electronicPaymentResult) {
-      setIsPaymentGatewayOpen(true);
-      return;
-    }
 
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -492,30 +431,25 @@ export default function OrderModal({
     try {
       let paymentLabel =
         orderType === 'pickup' ? 'الدفع نقداً عند الاستلام من المطعم' : 'الدفع نقداً عند الاستلام';
-      let pStatus: 'paid' | 'pending' | 'cash_on_delivery' = 'cash_on_delivery';
+      let pStatus: 'paid' | 'pending_verification' | 'cash_on_delivery' = 'cash_on_delivery';
+      let details: PaymentDetails | undefined = {
+        type: 'cash',
+        status: 'cash_on_delivery',
+      };
 
-      if (paymentMethod === 'wallet') {
-        const wObj = WALLET_PROVIDERS.find((w) => w.id === selectedWallet);
-        paymentLabel = `تحويل محفظة إلكترونية (${wObj?.name || 'كاش'})`;
-        pStatus = 'paid';
-      } else if (paymentMethod === 'card') {
-        paymentLabel = `فيزا إلكترونية (${electronicPaymentResult?.bankName || 'البنك المعتمد'})`;
-        pStatus = 'paid';
+      if (paymentMethod === 'bank_transfer' && receiptProofImage) {
+        paymentLabel = 'فيزا / تحويل بنكي خارج الموقع (تم إرفاق الإيصال)';
+        pStatus = 'pending_verification';
+        details = {
+          type: 'bank_transfer',
+          status: 'pending_verification',
+          transferMethodLabel: 'فيزا / تحويل بنكي خارج الموقع',
+          transferReference: transferReference.trim() || undefined,
+          proofImage: receiptProofImage,
+          uploadedAt: new Date().toISOString(),
+          transactionId: transferReference.trim() || `TRF-${Date.now().toString().slice(-6)}`,
+        };
       }
-
-      const details: PaymentDetails | undefined =
-        electronicPaymentResult ||
-        (paymentMethod === 'wallet'
-          ? {
-              type: 'wallet',
-              status: 'paid',
-              walletProvider: selectedWallet,
-              walletSenderNumber: walletSenderNumber.trim() || undefined,
-              walletReceiverNumber: RESTAURANT_TRANSFER_PHONE,
-              transactionId: walletRefCode.trim() || `WAL-${Date.now().toString().slice(-6)}`,
-              paidAt: new Date().toISOString(),
-            }
-          : undefined);
 
       const orderRecord = buildOrderRecord(paymentLabel, pStatus, details);
       setActiveOrderId(orderRecord.id);
@@ -560,13 +494,13 @@ export default function OrderModal({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 280, mass: 0.8 }}
-            className="relative z-10 w-full max-w-[510px] bg-[#161616] text-white rounded-t-[28px] sm:rounded-[28px] max-h-[94vh] flex flex-col overflow-hidden shadow-2xl border border-white/10"
+            className="relative z-10 w-full max-w-[510px] bg-[#16171B] text-white rounded-t-[28px] sm:rounded-[28px] max-h-[94vh] flex flex-col overflow-hidden shadow-2xl border border-white/10"
             dir="rtl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-white/[0.08] bg-[#101010] z-10">
+            <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-white/[0.08] bg-[#111113] z-10">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#991B1B]/25 border border-red-500/30 flex items-center justify-center text-red-400">
+                <div className="w-9 h-9 rounded-xl bg-[#D92B2B]/15 border border-red-500/35 flex items-center justify-center text-red-400">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
@@ -574,7 +508,7 @@ export default function OrderModal({
                     <h2 className="text-base sm:text-lg font-bold text-white">
                       {step === 'checkout' ? 'تأكيد واعتماد الطلب' : 'تتبع حالة طلبك مباشرة'}
                     </h2>
-                    <span className="text-[10px] bg-[#202020] text-red-300 font-bold px-2 py-0.5 rounded-md border border-red-500/30">
+                    <span className="text-[10px] bg-[#23252C] text-red-300 font-bold px-2 py-0.5 rounded-md border border-red-500/30">
                       #SULTAN-{orderNumber}
                     </span>
                   </div>
@@ -589,7 +523,7 @@ export default function OrderModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-xl bg-[#202020] hover:bg-[#991B1B] flex items-center justify-center text-white transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-[#23252C] hover:bg-[#D92B2B] hover:text-white flex items-center justify-center text-white transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -600,13 +534,13 @@ export default function OrderModal({
               {step === 'checkout' ? (
                 <>
                   {/* Delivery vs Pickup Switch */}
-                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#101010] border border-white/[0.08]">
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#111113] border border-white/[0.08]">
                     <button
                       type="button"
                       onClick={() => onOrderTypeChange('delivery')}
                       className={`h-10 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         orderType === 'delivery'
-                          ? 'bg-[#991B1B] text-white shadow'
+                          ? 'bg-[#D92B2B] text-white font-extrabold shadow'
                           : 'text-[#BDBDBD] hover:text-white'
                       }`}
                     >
@@ -618,7 +552,7 @@ export default function OrderModal({
                       onClick={() => onOrderTypeChange('pickup')}
                       className={`h-10 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         orderType === 'pickup'
-                          ? 'bg-[#991B1B] text-white shadow'
+                          ? 'bg-[#D92B2B] text-white font-extrabold shadow'
                           : 'text-[#BDBDBD] hover:text-white'
                       }`}
                     >
@@ -628,7 +562,7 @@ export default function OrderModal({
                   </div>
 
                   {/* Order Summary */}
-                  <div className="bg-[#202020] p-4 rounded-2xl border border-white/[0.08]">
+                  <div className="bg-[#1B1C20] p-4 rounded-2xl border border-white/[0.08]">
                     <div className="flex items-center justify-between mb-2.5">
                       <div className="text-xs font-bold text-white flex items-center gap-1.5">
                         <ShoppingBag className="w-3.5 h-3.5 text-red-400" />
@@ -646,7 +580,7 @@ export default function OrderModal({
                           className="flex items-center justify-between text-xs py-1 border-b border-white/[0.06] last:border-0"
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-5 h-5 rounded-md bg-[#141414] border border-white/10 text-white text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                            <span className="w-5 h-5 rounded-md bg-[#16171B] border border-white/10 text-white text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                               {item.quantity}×
                             </span>
                             <div className="min-w-0">
@@ -705,10 +639,10 @@ export default function OrderModal({
                             setErrors((prev) => ({ ...prev, customerName: undefined }));
                         }}
                         placeholder="أدخل اسمك"
-                        className={`w-full px-4 py-3 bg-[#202020] border rounded-xl text-sm font-semibold text-white placeholder:text-[#737373] focus:outline-none transition-all ${
+                        className={`w-full px-4 py-3 bg-[#1B1C20] border rounded-xl text-sm font-semibold text-white placeholder:text-[#737373] focus:outline-none transition-all ${
                           errors.customerName
                             ? 'border-red-500'
-                            : 'border-white/10 focus:border-red-500'
+                            : 'border-white/10 focus:border-[#D92B2B]'
                         }`}
                       />
                       {errors.customerName && (
@@ -742,10 +676,10 @@ export default function OrderModal({
                           if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
                         }}
                         placeholder="01XXXXXXXXX"
-                        className={`w-full px-4 py-3 bg-[#202020] border rounded-xl text-sm font-bold text-white placeholder:text-[#737373] focus:outline-none transition-all text-right ${
+                        className={`w-full px-4 py-3 bg-[#1B1C20] border rounded-xl text-sm font-bold text-white placeholder:text-[#737373] focus:outline-none transition-all text-right ${
                           errors.phone
                             ? 'border-red-500'
-                            : 'border-white/10 focus:border-red-500'
+                            : 'border-white/10 focus:border-[#D92B2B]'
                         }`}
                       />
                       {errors.phone && (
@@ -775,10 +709,10 @@ export default function OrderModal({
                             setErrors((prev) => ({ ...prev, address: undefined }));
                         }}
                         placeholder="ديروط - الشارع، المنطقة، بجوار علامة مميزة..."
-                        className={`w-full px-4 py-3 bg-[#202020] border rounded-xl text-sm font-semibold text-white placeholder:text-[#737373] focus:outline-none transition-all resize-none ${
+                        className={`w-full px-4 py-3 bg-[#1B1C20] border rounded-xl text-sm font-semibold text-white placeholder:text-[#737373] focus:outline-none transition-all resize-none ${
                           errors.address
                             ? 'border-red-500'
-                            : 'border-white/10 focus:border-red-500'
+                            : 'border-white/10 focus:border-[#D92B2B]'
                         }`}
                       />
                       {errors.address && (
@@ -794,19 +728,19 @@ export default function OrderModal({
                           value={floorApartment}
                           onChange={(e) => setFloorApartment(e.target.value)}
                           placeholder="الدور / رقم الشقة"
-                          className="px-3 py-2.5 bg-[#202020] border border-white/10 rounded-xl text-xs font-semibold text-white placeholder:text-[#737373] focus:outline-none focus:border-red-500"
+                          className="px-3 py-2.5 bg-[#1B1C20] border border-white/10 rounded-xl text-xs font-semibold text-white placeholder:text-[#737373] focus:outline-none focus:border-[#D92B2B]"
                         />
                         <input
                           type="text"
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
                           placeholder="ملاحظات (مثلاً: بدون بصل)"
-                          className="px-3 py-2.5 bg-[#202020] border border-white/10 rounded-xl text-xs font-semibold text-white placeholder:text-[#737373] focus:outline-none focus:border-red-500"
+                          className="px-3 py-2.5 bg-[#1B1C20] border border-white/10 rounded-xl text-xs font-semibold text-white placeholder:text-[#737373] focus:outline-none focus:border-[#D92B2B]"
                         />
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-3 bg-[#202020] border border-red-500/30 rounded-2xl p-4">
+                    <div className="space-y-3 bg-[#1B1C20] border border-red-500/30 rounded-2xl p-4">
                       <div className="flex items-start gap-2.5">
                         <Store className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
                         <div>
@@ -824,200 +758,190 @@ export default function OrderModal({
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         placeholder="ملاحظات إضافية للطلب (اختياري)"
-                        className="w-full px-3 py-2.5 bg-[#141414] border border-white/10 rounded-xl text-xs font-semibold text-white placeholder:text-[#737373] focus:outline-none focus:border-red-500"
+                        className="w-full px-3 py-2.5 bg-[#16171B] border border-white/10 rounded-xl text-xs font-semibold text-white placeholder:text-[#737373] focus:outline-none focus:border-[#D92B2B]"
                       />
                     </div>
                   )}
 
-                  {/* Payment Method */}
+                  {/* Payment Method (Cash vs External Visa / Bank Transfer with Mandatory Receipt Upload) */}
                   <div className="space-y-3 pt-1">
                     <label className="text-xs font-bold text-[#E5E5E5] flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
                         <Banknote className="w-3.5 h-3.5 text-red-400" />
                         <span>طريقة الدفع</span>
                       </div>
-                      <span className="text-[10px] text-[#8C8C8C]">اختر الطريقة الأنسب لك</span>
+                      <span className="text-[10px] text-[#8C8C8C]">بدون إدخال بيانات بطاقات</span>
                     </label>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setPaymentMethod('cash')}
+                        onClick={() => {
+                          setPaymentMethod('cash');
+                          setErrors((prev) => ({ ...prev, receiptProof: undefined }));
+                        }}
                         className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
                           paymentMethod === 'cash'
-                            ? 'border-red-500 bg-[#261214] text-white'
-                            : 'border-white/10 bg-[#202020] text-[#BDBDBD] hover:text-white'
+                            ? 'border-[#D92B2B] bg-[#241315] text-white'
+                            : 'border-white/10 bg-[#1B1C20] text-[#BDBDBD] hover:text-white'
                         }`}
                       >
-                        <Banknote className="w-4 h-4" />
-                        <span>{orderType === 'pickup' ? 'كاش بالفرع' : 'كاش استلام'}</span>
+                        <Banknote className="w-4 h-4 text-red-400" />
+                        <span>{orderType === 'pickup' ? 'كاش بالفرع' : 'كاش عند الاستلام'}</span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => setPaymentMethod('wallet')}
+                        onClick={() => setPaymentMethod('bank_transfer')}
                         className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
-                          paymentMethod === 'wallet'
-                            ? 'border-red-500 bg-[#261214] text-white'
-                            : 'border-white/10 bg-[#202020] text-[#BDBDBD] hover:text-white'
+                          paymentMethod === 'bank_transfer'
+                            ? 'border-[#D92B2B] bg-[#241315] text-white'
+                            : 'border-white/10 bg-[#1B1C20] text-[#BDBDBD] hover:text-white'
                         }`}
                       >
-                        <Smartphone className="w-4 h-4" />
-                        <span>محفظة كاش</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod('card')}
-                        className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
-                          paymentMethod === 'card'
-                            ? 'border-red-500 bg-[#261214] text-white'
-                            : 'border-white/10 bg-[#202020] text-[#BDBDBD] hover:text-white'
-                        }`}
-                      >
-                        <CreditCard className="w-4 h-4" />
-                        <span>فيزا وبنوك</span>
+                        <CreditCard className="w-4 h-4 text-red-400" />
+                        <span>فيزا / تحويل بنكي خارجي</span>
                       </button>
                     </div>
 
-                    {paymentMethod === 'wallet' && (
-                      <div className="p-4 bg-[#202020] border border-white/10 rounded-2xl text-xs space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-white">اختر المحفظة الإلكترونية:</span>
-                          <span className="text-[10px] text-emerald-300 font-bold bg-emerald-950/60 px-2 py-0.5 rounded-md border border-emerald-500/30">
-                            تحويل معتمد
-                          </span>
+                    {paymentMethod === 'bank_transfer' && (
+                      <div className="p-4 bg-[#1B1C20] border border-red-500/30 rounded-2xl text-xs space-y-3.5">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-red-300">
+                              بيانات التحويل البنكي / إنستاباي خارج الموقع
+                            </span>
+                            <span className="text-[10px] bg-[#D92B2B]/15 text-red-300 font-bold px-2 py-0.5 rounded-md border border-red-500/30">
+                              مطلوب صورة الإيصال
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#BDBDBD] leading-relaxed">
+                            يرجى إتمام التحويل عبر تطبيق البنك أو InstaPay خارج الموقع بمبلغ{' '}
+                            <strong className="text-white">{grandTotal} ج.م</strong> إلى الرقم التالي، ثم
+                            رفع صورة إيصال الدفع بالأسفل لتأكيد طلبك:
+                          </p>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                          {WALLET_PROVIDERS.map((w) => (
+                        <div className="p-3 bg-[#16171B] rounded-xl border border-white/10 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[11px] text-[#BDBDBD]">
+                              رقم المطعم المعتمد للتحويل:
+                            </span>
                             <button
                               type="button"
-                              key={w.id}
-                              onClick={() => setSelectedWallet(w.id)}
-                              className={`p-2 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
-                                selectedWallet === w.id
-                                  ? 'border-red-500 bg-[#991B1B] text-white'
-                                  : 'border-white/10 bg-[#141414] text-[#E5E5E5] hover:border-white/20'
+                              onClick={copyTransferNumber}
+                              className="flex items-center gap-1 text-[11px] bg-[#23252C] hover:bg-[#D92B2B] hover:text-white text-white font-bold px-2.5 py-1 rounded-lg border border-white/10 cursor-pointer transition-colors"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>{copiedNumber ? 'تم النسخ!' : 'نسخ الرقم'}</span>
+                            </button>
+                          </div>
+
+                          <div
+                            className="text-lg font-bold text-red-300 tracking-widest text-center bg-[#1B1C20] py-2 rounded-xl border border-red-500/25 select-all font-mono"
+                            dir="ltr"
+                          >
+                            {RESTAURANT_TRANSFER_PHONE}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-semibold text-[#BDBDBD] mb-1 block">
+                            رقم المرجع / اسم الحساب المحوِّل (اختياري):
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="مثال: InstaPay Ref 984512"
+                            value={transferReference}
+                            onChange={(e) => setTransferReference(e.target.value)}
+                            className="w-full px-3 py-2 bg-[#16171B] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-[#D92B2B]"
+                          />
+                        </div>
+
+                        {/* Mandatory Receipt Image Upload */}
+                        <div className="space-y-2 pt-1 border-t border-white/[0.08]">
+                          <label className="text-xs font-bold text-white flex items-center justify-between">
+                            <span>
+                              صورة إيصال التحويل <span className="text-red-400">*</span>
+                            </span>
+                            <span className="text-[10px] text-[#8C8C8C]">JPG / PNG / WEBP</span>
+                          </label>
+
+                          <input
+                            ref={receiptInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={handleReceiptUpload}
+                            className="hidden"
+                          />
+
+                          {receiptProofImage ? (
+                            <div className="bg-[#16171B] border border-emerald-500/40 rounded-xl p-3 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                                  <span>تم إرفاق إيصال الدفع بنجاح</span>
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => receiptInputRef.current?.click()}
+                                    className="px-2.5 py-1 rounded-lg bg-[#23252C] hover:bg-[#2E313A] text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    تغيير الصورة
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setReceiptProofImage(null)}
+                                    aria-label="حذف صورة الإيصال"
+                                    className="p-1.5 rounded-lg bg-[#23252C] hover:bg-red-500/20 text-red-300 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              <img
+                                src={receiptProofImage}
+                                alt="صورة إيصال التحويل"
+                                className="w-full max-h-44 object-contain rounded-lg bg-black/50 border border-white/10"
+                              />
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isUploadingReceipt}
+                              onClick={() => receiptInputRef.current?.click()}
+                              className={`w-full py-5 px-4 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer ${
+                                errors.receiptProof
+                                  ? 'border-red-500 bg-red-950/25'
+                                  : 'border-white/15 hover:border-[#D92B2B]/60 bg-[#16171B]'
                               }`}
                             >
-                              <span className="font-bold text-[11px] leading-tight">{w.name}</span>
-                              <span className="text-[9px] font-mono mt-0.5 opacity-80">
-                                {w.shortName}
+                              <div className="w-10 h-10 rounded-full bg-[#D92B2B]/15 text-red-400 flex items-center justify-center">
+                                {isUploadingReceipt ? (
+                                  <ImageIcon className="w-5 h-5 animate-pulse" />
+                                ) : (
+                                  <Upload className="w-5 h-5" />
+                                )}
+                              </div>
+                              <span className="text-xs font-bold text-white">
+                                {isUploadingReceipt
+                                  ? 'جاري تجهيز وضغط صورة الإيصال...'
+                                  : 'اضغط هنا لرفع صورة إيصال الدفع'}
+                              </span>
+                              <span className="text-[10.5px] text-[#8C8C8C]">
+                                لن يتم تأكيد الطلب بالتحويل قبل إرفاق صورة الإيصال
                               </span>
                             </button>
-                          ))}
+                          )}
+
+                          {errors.receiptProof && (
+                            <p className="text-[11px] text-red-400 font-semibold flex items-center gap-1">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>{errors.receiptProof}</span>
+                            </p>
+                          )}
                         </div>
-
-                        {(() => {
-                          const currentWallet =
-                            WALLET_PROVIDERS.find((w) => w.id === selectedWallet) ||
-                            WALLET_PROVIDERS[0];
-                          return (
-                            <div className="p-3 bg-[#141414] rounded-xl border border-white/10 space-y-2.5">
-                              <div className="flex items-center justify-between">
-                                <span className="font-semibold text-[11px] text-[#BDBDBD]">
-                                  رقم المحفظة لاستلام التحويل:
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={copyTransferNumber}
-                                  className="flex items-center gap-1 text-[11px] bg-[#202020] hover:bg-[#991B1B] text-white font-bold px-2.5 py-1 rounded-lg border border-white/10 cursor-pointer transition-colors"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                  <span>{copiedNumber ? 'تم النسخ!' : 'نسخ الرقم'}</span>
-                                </button>
-                              </div>
-
-                              <div
-                                className="text-lg font-bold text-white tracking-widest text-center bg-[#202020] py-2 rounded-xl border border-white/10 select-all font-mono"
-                                dir="ltr"
-                              >
-                                {RESTAURANT_TRANSFER_PHONE}
-                              </div>
-
-                              <p className="text-[11px] text-[#BDBDBD] leading-relaxed">
-                                {currentWallet.instruction}
-                              </p>
-
-                              {currentWallet.ussd && (
-                                <div className="flex items-center justify-between p-2 bg-[#202020] rounded-xl border border-dashed border-white/15 text-[11px]">
-                                  <span className="text-[#BDBDBD] font-semibold">كود الاتصال:</span>
-                                  <a
-                                    href={`tel:${encodeURIComponent(
-                                      currentWallet.ussd.replace('{amount}', grandTotal.toString())
-                                    )}`}
-                                    className="font-mono font-bold text-red-300 bg-red-950/60 px-2 py-0.5 rounded-md"
-                                    dir="ltr"
-                                  >
-                                    {currentWallet.ussd.replace('{amount}', grandTotal.toString())}
-                                  </a>
-                                </div>
-                              )}
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-white/[0.08]">
-                                <div>
-                                  <label className="text-[10.5px] font-semibold text-[#BDBDBD] mb-1 block">
-                                    رقم المحفظة المحول منها:
-                                  </label>
-                                  <input
-                                    type="tel"
-                                    placeholder="010XXXXXXXX"
-                                    value={walletSenderNumber}
-                                    onChange={(e) => setWalletSenderNumber(e.target.value)}
-                                    className="w-full px-3 py-1.5 bg-[#202020] border border-white/10 rounded-lg text-xs font-mono text-white"
-                                    dir="ltr"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="text-[10.5px] font-semibold text-[#BDBDBD] mb-1 block">
-                                    رقم العملية / المرجع:
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="مثال: 98452174"
-                                    value={walletRefCode}
-                                    onChange={(e) => setWalletRefCode(e.target.value)}
-                                    className="w-full px-3 py-1.5 bg-[#202020] border border-white/10 rounded-lg text-xs font-mono text-white"
-                                    dir="ltr"
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
-
-                    {paymentMethod === 'card' && (
-                      <div className="p-4 bg-[#202020] border border-white/10 rounded-2xl text-xs space-y-3">
-                        {electronicPaymentResult ? (
-                          <div className="p-3 bg-emerald-950/60 border border-emerald-500/40 rounded-xl text-emerald-200 space-y-1">
-                            <div className="flex items-center gap-2 font-bold text-xs">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                              <span>تم الدفع وتفويض البطاقة بنجاح!</span>
-                            </div>
-                            <p className="text-[11px]">
-                              البنك: {electronicPaymentResult.bankName} · المرجع:{' '}
-                              <span className="font-mono">{electronicPaymentResult.transactionId}</span>
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="space-y-3">
-                            <p className="text-xs text-[#BDBDBD] leading-relaxed">
-                              ادفع بأمان ببطاقة الفيزا أو ماستر كارد أو ميزة الصادرة من جميع البنوك المصرية.
-                            </p>
-                            <button
-                              type="button"
-                              onClick={handleOpenCardGateway}
-                              className="w-full py-3 px-4 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                              <CreditCard className="w-4 h-4" />
-                              <span>فتح بوابة الدفع الإلكتروني ({grandTotal} ج.م)</span>
-                            </button>
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
@@ -1048,7 +972,7 @@ export default function OrderModal({
                   if (!activeRecord && !liveOrderSnapshot && (!items || items.length === 0)) {
                     return (
                       <div className="text-center py-8 space-y-4">
-                        <div className="w-16 h-16 rounded-2xl bg-[#202020] text-red-400 border border-white/10 flex items-center justify-center mx-auto">
+                        <div className="w-16 h-16 rounded-2xl bg-[#1B1C20] text-red-400 border border-white/10 flex items-center justify-center mx-auto">
                           <ShoppingBag className="w-8 h-8" />
                         </div>
                         <div>
@@ -1056,13 +980,13 @@ export default function OrderModal({
                             لا توجد طلبات جارية حالياً
                           </h3>
                           <p className="text-xs text-[#BDBDBD] max-w-xs mx-auto leading-relaxed">
-                            اختر وجبتك المفضلة من قائمة الطعام، وستظهر هنا متابعة حالة طلبك لحظة بلحظة.
+                            اختر وجبتك المفضلة من الأقسام، وستظهر هنا متابعة حالة طلبك لحظة بلحظة.
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={onClose}
-                          className="bg-[#991B1B] hover:bg-[#B91C1C] text-white text-xs font-bold px-6 py-2.5 rounded-xl cursor-pointer"
+                          className="bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold px-6 py-2.5 rounded-xl cursor-pointer transition-colors"
                         >
                           تصفح قائمة الطعام
                         </button>
@@ -1078,6 +1002,20 @@ export default function OrderModal({
                   const progressPercent =
                     effectiveStage === 'preparing' ? 33 : effectiveStage === 'on_the_way' ? 67 : 100;
 
+                  const effectivePaymentStatus =
+                    liveOrderSnapshot?.paymentStatus ||
+                    liveOrderSnapshot?.paymentDetails?.status ||
+                    activeRecord?.paymentStatus ||
+                    activeRecord?.paymentDetails?.status;
+                  const effectiveRejectionReason =
+                    liveOrderSnapshot?.paymentRejectionReason ||
+                    liveOrderSnapshot?.paymentDetails?.rejectionReason ||
+                    activeRecord?.paymentRejectionReason ||
+                    activeRecord?.paymentDetails?.rejectionReason;
+                  const effectiveTransferRef =
+                    liveOrderSnapshot?.paymentDetails?.transferReference ||
+                    activeRecord?.paymentDetails?.transferReference;
+
                   const stageMeta: Record<
                     LiveOrderStage,
                     { title: string; subtitle: string; barClass: string }
@@ -1085,7 +1023,7 @@ export default function OrderModal({
                     preparing: {
                       title: 'جاري التحضير',
                       subtitle: 'طلبك الآن داخل مطبخ السلطان محمود ويتم طهيه طازجاً',
-                      barClass: 'bg-gradient-to-l from-amber-400 to-amber-500',
+                      barClass: 'bg-gradient-to-l from-red-400 to-[#D92B2B]',
                     },
                     on_the_way: {
                       title: 'في الطريق',
@@ -1155,7 +1093,7 @@ export default function OrderModal({
                       </div>
 
                       {/* Real-time Firebase Progress Bar */}
-                      <div className="bg-[#202020] p-4 rounded-2xl border border-white/[0.08] space-y-3.5">
+                      <div className="bg-[#1B1C20] p-4 rounded-2xl border border-white/[0.08] space-y-3.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
                             <Radio className="w-3.5 h-3.5 text-emerald-400" />
@@ -1170,7 +1108,7 @@ export default function OrderModal({
                           </span>
                         </div>
 
-                        <div className="w-full h-3 bg-[#101010] rounded-full overflow-hidden p-0.5 border border-white/10">
+                        <div className="w-full h-3 bg-[#111113] rounded-full overflow-hidden p-0.5 border border-white/10">
                           <motion.div
                             initial={false}
                             animate={{ width: `${progressPercent}%` }}
@@ -1191,8 +1129,8 @@ export default function OrderModal({
                                   isCompleted
                                     ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
                                     : isCurrent
-                                    ? 'bg-[#261214] border-red-500/60 text-white'
-                                    : 'bg-[#141414] border-white/[0.06] text-[#737373]'
+                                    ? 'bg-[#241315] border-red-500/60 text-white'
+                                    : 'bg-[#16171B] border-white/[0.06] text-[#737373]'
                                 }`}
                               >
                                 <div
@@ -1200,8 +1138,8 @@ export default function OrderModal({
                                     isCompleted
                                       ? 'bg-emerald-600 text-white'
                                       : isCurrent
-                                      ? 'bg-[#DC2626] text-white'
-                                      : 'bg-[#202020] text-[#737373]'
+                                      ? 'bg-[#D92B2B] text-white'
+                                      : 'bg-[#23252C] text-[#737373]'
                                   }`}
                                 >
                                   {isCompleted ? (
@@ -1225,8 +1163,63 @@ export default function OrderModal({
                         )}
                       </div>
 
+                      {/* Live Payment Verification Status */}
+                      {effectivePaymentStatus && (
+                        <div
+                          className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+                            effectivePaymentStatus === 'paid'
+                              ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                              : effectivePaymentStatus === 'rejected'
+                              ? 'bg-red-950/45 border-red-500/50 text-red-100'
+                              : effectivePaymentStatus === 'pending_verification'
+                              ? 'bg-[#241315] border-red-500/35 text-red-100'
+                              : 'bg-[#1B1C20] border-white/[0.08] text-[#E5E5E5]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold flex items-center gap-1.5">
+                              {effectivePaymentStatus === 'paid' ? (
+                                <>
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                                  <span>حالة الدفع: تم تأكيد استلام التحويل بنجاح</span>
+                                </>
+                              ) : effectivePaymentStatus === 'rejected' ? (
+                                <>
+                                  <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+                                  <span>حالة الدفع: تم رفض إيصال التحويل</span>
+                                </>
+                              ) : effectivePaymentStatus === 'pending_verification' ? (
+                                <>
+                                  <Clock className="w-4 h-4 text-red-400 shrink-0 animate-pulse" />
+                                  <span>حالة الدفع: الإيصال قيد المراجعة من الإدارة</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Banknote className="w-4 h-4 text-red-400 shrink-0" />
+                                  <span>طريقة الدفع: الدفع نقداً عند الاستلام</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+
+                          {effectivePaymentStatus === 'rejected' && (
+                            <p className="text-[11px] text-red-200 leading-relaxed">
+                              {effectiveRejectionReason
+                                ? `السبب: ${effectiveRejectionReason} — يرجى التواصل عبر الواتساب أدناه لتأكيد التحويل.`
+                                : 'يرجى التواصل معنا عبر الواتساب لإرسال صورة إيصال واضحة أو تأكيد الدفع عند الاستلام.'}
+                            </p>
+                          )}
+
+                          {effectivePaymentStatus === 'pending_verification' && effectiveTransferRef && (
+                            <p className="text-[11px] text-[#BDBDBD] font-mono" dir="ltr">
+                              مرجع التحويل: {effectiveTransferRef}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       {displayItems && displayItems.length > 0 && (
-                        <div className="bg-[#202020] p-3.5 rounded-2xl border border-white/[0.08] text-xs">
+                        <div className="bg-[#1B1C20] p-3.5 rounded-2xl border border-white/[0.08] text-xs">
                           <div className="flex justify-between font-bold text-white mb-2 pb-1.5 border-b border-white/[0.08]">
                             <span>ملخص الوجبات ({displayItems.length} صنف)</span>
                             <span className="text-red-400 tabular-nums">{displayTotal} ج.م</span>
@@ -1289,37 +1282,26 @@ export default function OrderModal({
             </div>
 
             {/* Footer CTA */}
-            <div className="p-5 border-t border-white/[0.08] bg-[#101010]">
+            <div className="p-5 border-t border-white/[0.08] bg-[#111113]">
               {step === 'checkout' ? (
-                paymentMethod === 'card' && !electronicPaymentResult ? (
-                  <button
-                    type="button"
-                    onClick={handleOpenCardGateway}
-                    className="w-full h-12 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <CreditCard className="w-5 h-5" />
-                    <span>المتابعة إلى بوابة الدفع ({grandTotal} ج.م)</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleConfirmOrder}
-                    disabled={isSubmitting}
-                    className="w-full h-12 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <ShieldCheck className="w-5 h-5" />
-                    <span>
-                      {isSubmitting
-                        ? 'جاري تسجيل الطلب...'
-                        : `تأكيد واعتماد الطلب (${grandTotal} ج.م)`}
-                    </span>
-                  </button>
-                )
+                <button
+                  type="button"
+                  onClick={handleConfirmOrder}
+                  disabled={isSubmitting || isUploadingReceipt}
+                  className="w-full h-12 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:opacity-50 text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <ShieldCheck className="w-5 h-5" />
+                  <span>
+                    {isSubmitting
+                      ? 'جاري تسجيل الطلب...'
+                      : `تأكيد واعتماد الطلب (${grandTotal} ج.م)`}
+                  </span>
+                </button>
               ) : (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full h-12 rounded-xl bg-[#202020] hover:bg-[#2A2A2A] border border-white/10 text-white font-bold text-sm cursor-pointer transition-colors"
+                  className="w-full h-12 rounded-xl bg-[#23252C] hover:bg-[#2E313A] border border-white/10 text-white font-bold text-sm cursor-pointer transition-colors"
                 >
                   العودة لقائمة الطعام
                 </button>
@@ -1327,18 +1309,6 @@ export default function OrderModal({
             </div>
           </motion.div>
         </motion.div>
-      )}
-
-      {isPaymentGatewayOpen && (
-        <PaymentGatewayModal
-          isOpen={isPaymentGatewayOpen}
-          amount={grandTotal}
-          orderNumber={orderNumber}
-          customerName={customerName}
-          customerPhone={phone}
-          onClose={() => setIsPaymentGatewayOpen(false)}
-          onSuccess={handlePaymentGatewaySuccess}
-        />
       )}
     </AnimatePresence>
   );

@@ -208,12 +208,12 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
         initial={{ opacity: 0, scale: 0.96, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 12 }}
-        className="relative w-full max-w-2xl bg-[#161616] border border-white/[0.1] rounded-3xl shadow-2xl text-white overflow-hidden my-auto max-h-[92vh] flex flex-col"
+        className="relative w-full max-w-2xl bg-[#16171B] border border-white/[0.1] rounded-3xl shadow-2xl text-white overflow-hidden my-auto max-h-[92vh] flex flex-col"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#1D1D1D] shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#1B1C20] shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#991B1B]/20 text-red-400 border border-red-500/35 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#D92B2B]/15 text-red-400 border border-red-500/35 flex items-center justify-center">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
@@ -231,7 +231,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-[#242424] hover:bg-[#303030] text-[#BDBDBD] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full bg-[#23252C] hover:bg-[#2C2E36] text-[#BDBDBD] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4.5 h-4.5" />
           </button>
@@ -250,7 +250,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="مثال: فرخة مشوية على الطريقة السورية"
-                className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#707070] outline-none transition-all"
+                className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#707070] outline-none transition-all"
               />
             </div>
 
@@ -261,7 +261,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none cursor-pointer"
+                className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none cursor-pointer"
               >
                 {selectableCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -273,28 +273,28 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
           </div>
 
           {/* Availability, Featured & Discount Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-[#1D1D1D] border border-white/[0.08]">
-            <label className="flex items-center justify-between gap-2 bg-[#141414] border border-white/[0.06] rounded-xl px-3 py-2.5 cursor-pointer">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-[#1B1C20] border border-white/[0.08]">
+            <label className="flex items-center justify-between gap-2 bg-[#131418] border border-white/[0.06] rounded-xl px-3 py-2.5 cursor-pointer">
               <span className="text-xs font-bold text-white">متاح للطلب</span>
               <input
                 type="checkbox"
                 checked={available}
                 onChange={(e) => setAvailable(e.target.checked)}
-                className="w-4 h-4 accent-[#991B1B] cursor-pointer"
+                className="w-4 h-4 accent-[#D92B2B] cursor-pointer"
               />
             </label>
 
-            <label className="flex items-center justify-between gap-2 bg-[#141414] border border-white/[0.06] rounded-xl px-3 py-2.5 cursor-pointer">
+            <label className="flex items-center justify-between gap-2 bg-[#131418] border border-white/[0.06] rounded-xl px-3 py-2.5 cursor-pointer">
               <span className="text-xs font-bold text-white">صنف مميز</span>
               <input
                 type="checkbox"
                 checked={isFeatured}
                 onChange={(e) => setIsFeatured(e.target.checked)}
-                className="w-4 h-4 accent-[#991B1B] cursor-pointer"
+                className="w-4 h-4 accent-[#D92B2B] cursor-pointer"
               />
             </label>
 
-            <div className="flex items-center justify-between gap-2 bg-[#141414] border border-white/[0.06] rounded-xl px-3 py-2">
+            <div className="flex items-center justify-between gap-2 bg-[#131418] border border-white/[0.06] rounded-xl px-3 py-2">
               <span className="text-xs font-bold text-white flex items-center gap-1">
                 <Percent className="w-3.5 h-3.5 text-red-400" />
                 خصم %
@@ -305,13 +305,13 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                 max="90"
                 value={discountPercent}
                 onChange={(e) => setDiscountPercent(Math.max(0, Math.min(90, Number(e.target.value) || 0)))}
-                className="w-16 bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-lg px-2 py-1 text-xs text-white font-bold text-center outline-none"
+                className="w-16 bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-lg px-2 py-1 text-xs text-white font-bold text-center outline-none"
               />
             </div>
           </div>
 
           {/* Image & Transparency Filter */}
-          <div className="p-4 rounded-2xl bg-[#1D1D1D] border border-white/[0.08] space-y-3.5">
+          <div className="p-4 rounded-2xl bg-[#1B1C20] border border-white/[0.08] space-y-3.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-white flex items-center gap-1.5">
                 <ImageIcon className="w-4 h-4 text-red-400" />
@@ -327,7 +327,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
             </div>
 
             {showPresetPicker && (
-              <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 p-3 bg-[#101010] rounded-xl border border-white/[0.08] max-h-48 overflow-y-auto">
+              <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 p-3 bg-[#111113] rounded-xl border border-white/[0.08] max-h-48 overflow-y-auto">
                 {FOOD_PRESETS.map((p, idx) => (
                   <button
                     key={idx}
@@ -340,8 +340,8 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                     }}
                     className={`flex flex-col items-center p-2 rounded-xl border transition-all cursor-pointer ${
                       image === p.url
-                        ? 'border-red-500 bg-[#991B1B]/20'
-                        : 'border-white/[0.08] hover:border-white/[0.2] bg-[#181818]'
+                        ? 'border-[#D92B2B] bg-[#D92B2B]/15'
+                        : 'border-white/[0.08] hover:border-white/[0.2] bg-[#1B1C20]'
                     }`}
                   >
                     <div className="w-11 h-11 relative flex items-center justify-center">
@@ -361,7 +361,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
               <div className="sm:col-span-4 flex flex-col items-center">
-                <div className="w-32 h-32 rounded-full border-2 border-white/[0.12] relative flex items-center justify-center overflow-hidden bg-[#101010]">
+                <div className="w-32 h-32 rounded-full border-2 border-white/[0.12] relative flex items-center justify-center overflow-hidden bg-[#111113]">
                   {image ? (
                     <img
                       src={image}
@@ -374,7 +374,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
 
                   {isFiltering && (
                     <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center">
-                      <div className="w-6 h-6 border-2 border-red-500 border-t-transparent rounded-full animate-spin mb-1" />
+                      <div className="w-6 h-6 border-2 border-[#D92B2B] border-t-transparent rounded-full animate-spin mb-1" />
                       <span className="text-[10px] text-white font-bold">جاري المعالجة...</span>
                     </div>
                   )}
@@ -393,7 +393,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 flex items-center justify-center gap-1.5 bg-[#242424] hover:bg-[#2E2E2E] border border-white/[0.1] text-white py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    className="flex-1 flex items-center justify-center gap-1.5 bg-[#23252C] hover:bg-[#2C2E36] border border-white/[0.1] text-white py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer"
                   >
                     <Upload className="w-4 h-4 text-red-400" />
                     رفع صورة من جهازك
@@ -403,14 +403,14 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                     type="button"
                     onClick={handleApplyFilter}
                     disabled={isFiltering || !image}
-                    className="flex items-center justify-center gap-1.5 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold py-2.5 px-4 rounded-xl text-xs transition-all cursor-pointer disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold py-2.5 px-4 rounded-xl text-xs transition-all cursor-pointer disabled:opacity-50"
                   >
                     <Wand2 className="w-4 h-4" />
                     عزل الخلفية
                   </button>
                 </div>
 
-                <div className="bg-[#101010] p-2.5 rounded-xl border border-white/[0.08]">
+                <div className="bg-[#111113] p-2.5 rounded-xl border border-white/[0.08]">
                   <div className="flex items-center justify-between text-[11px] text-[#E0E0E0] font-bold mb-1">
                     <span className="flex items-center gap-1">
                       <Sliders className="w-3.5 h-3.5 text-red-400" />
@@ -424,7 +424,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                     max="80"
                     value={filterTolerance}
                     onChange={(e) => setFilterTolerance(Number(e.target.value))}
-                    className="w-full accent-[#991B1B] cursor-pointer h-1.5 bg-[#262626] rounded-lg"
+                    className="w-full accent-[#D92B2B] cursor-pointer h-1.5 bg-[#262626] rounded-lg"
                   />
                 </div>
 
@@ -448,7 +448,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="اكتب وصفاً جذاباً للوجبة والمكونات المرفقة..."
-              className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2 text-sm text-white placeholder-[#707070] outline-none transition-all resize-none"
+              className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2 text-sm text-white placeholder-[#707070] outline-none transition-all resize-none"
             />
           </div>
 
@@ -465,7 +465,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                 required
                 value={defaultPrice}
                 onChange={(e) => handlePriceChange(Number(e.target.value))}
-                className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white font-bold outline-none"
+                className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white font-bold outline-none"
               />
             </div>
 
@@ -479,13 +479,13 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                 value={prepTime}
                 onChange={(e) => setPrepTime(e.target.value)}
                 placeholder="15 دقيقة"
-                className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
               />
             </div>
 
             <div>
               <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5 flex items-center gap-1">
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
+                <Flame className="w-3.5 h-3.5 text-red-400" />
                 السعرات الحرارية
               </label>
               <input
@@ -494,13 +494,13 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                 value={calories}
                 onChange={(e) => setCalories(Number(e.target.value))}
                 placeholder="450"
-                className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
               />
             </div>
           </div>
 
           {/* Size Options */}
-          <div className="p-3.5 rounded-2xl bg-[#1D1D1D] border border-white/[0.08] space-y-2.5">
+          <div className="p-3.5 rounded-2xl bg-[#1B1C20] border border-white/[0.08] space-y-2.5">
             <span className="text-xs font-bold text-[#E0E0E0] flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-red-400" />
               خيارات الأحجام وأسعارها:
@@ -509,7 +509,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
               {sizes.map((s, idx) => (
                 <div
                   key={s.id || idx}
-                  className="bg-[#101010] p-2.5 rounded-xl border border-white/[0.08] flex items-center justify-between"
+                  className="bg-[#111113] p-2.5 rounded-xl border border-white/[0.08] flex items-center justify-between"
                 >
                   <span className="text-xs font-bold text-[#E0E0E0]">{s.name}</span>
                   <div className="flex items-center gap-1">
@@ -518,7 +518,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                       min="1"
                       value={s.price}
                       onChange={(e) => handleSizePriceChange(idx, Number(e.target.value))}
-                      className="w-16 bg-[#181818] border border-white/[0.1] focus:border-red-500 rounded-lg px-2 py-1 text-xs text-white font-bold text-center outline-none"
+                      className="w-16 bg-[#1B1C20] border border-white/[0.1] focus:border-[#D92B2B] rounded-lg px-2 py-1 text-xs text-white font-bold text-center outline-none"
                     />
                     <span className="text-[10px] text-[#BDBDBD]">ج.م</span>
                   </div>
@@ -529,11 +529,11 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
         </form>
 
         {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-white/[0.08] bg-[#1D1D1D] flex items-center justify-end gap-3 shrink-0">
+        <div className="px-6 py-4 border-t border-white/[0.08] bg-[#1B1C20] flex items-center justify-end gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl bg-[#262626] hover:bg-[#323232] text-[#BDBDBD] hover:text-white font-bold text-xs transition-colors cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-[#23252C] hover:bg-[#2C2E36] text-[#BDBDBD] hover:text-white font-bold text-xs transition-colors cursor-pointer"
           >
             إلغاء
           </button>
@@ -542,7 +542,7 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={isSaving}
-            className="px-6 py-2.5 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60"
+            className="px-6 py-2.5 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60"
           >
             {isSaving ? (
               <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />

@@ -263,16 +263,16 @@ export default function LoginModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 24 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="relative w-full max-w-md bg-[#161616] text-white rounded-t-[28px] sm:rounded-[28px] shadow-2xl overflow-hidden z-10 border border-white/10 max-h-[92vh] flex flex-col"
+            className="relative w-full max-w-md bg-[#16171B] text-white rounded-t-[28px] sm:rounded-[28px] shadow-2xl overflow-hidden z-10 border border-white/10 max-h-[92vh] flex flex-col"
           >
             {/* Header */}
-            <div className="relative bg-[#101010] text-white pt-6 pb-6 px-6 border-b border-white/[0.08] overflow-hidden">
+            <div className="relative bg-[#111113] text-white pt-6 pb-6 px-6 border-b border-white/[0.08] overflow-hidden">
               {!isLocked && (
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="إغلاق"
-                  className="absolute top-5 left-5 w-9 h-9 rounded-xl bg-[#202020] border border-white/15 hover:bg-[#991B1B] flex items-center justify-center text-white transition-colors cursor-pointer z-20"
+                  className="absolute top-5 left-5 w-9 h-9 rounded-xl bg-[#23252C] border border-white/15 hover:bg-[#D92B2B] hover:border-[#D92B2B] flex items-center justify-center text-white transition-colors cursor-pointer z-20"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -316,17 +316,17 @@ export default function LoginModal({
 
               {currentUser?.isLoggedIn ? (
                 <div className="space-y-4">
-                  <div className="p-4 rounded-2xl bg-[#202020] border border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="p-4 rounded-2xl bg-[#23252C] border border-white/[0.08] flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       {currentUser.avatar ? (
                         <img
                           referrerPolicy="no-referrer"
                           src={currentUser.avatar}
                           alt={currentUser.name}
-                          className="w-12 h-12 rounded-full border-2 border-red-500 object-cover shrink-0"
+                          className="w-12 h-12 rounded-full border-2 border-[#D92B2B] object-cover shrink-0"
                         />
                       ) : (
-                        <div className="w-12 h-12 rounded-full bg-[#991B1B] text-white flex items-center justify-center font-bold text-lg border-2 border-red-400/50 shrink-0">
+                        <div className="w-12 h-12 rounded-full bg-[#D92B2B] text-white flex items-center justify-center font-bold text-lg border-2 border-red-400/60 shrink-0">
                           {currentUser.name.charAt(0).toUpperCase()}
                         </div>
                       )}
@@ -348,14 +348,14 @@ export default function LoginModal({
                     <button
                       type="button"
                       onClick={handleLogoutClick}
-                      className="px-3 py-2 rounded-xl bg-red-950/60 hover:bg-[#991B1B] border border-red-500/30 text-red-200 hover:text-white font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                      className="px-3 py-2 rounded-xl bg-[#16171B] hover:bg-[#D92B2B] border border-red-500/35 text-red-300 hover:text-white font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                     >
                       <LogOut className="w-4 h-4" />
                       <span>خروج</span>
                     </button>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-[#202020] border border-white/[0.08] space-y-2.5">
+                  <div className="p-4 rounded-2xl bg-[#23252C] border border-white/[0.08] space-y-2.5">
                     <label className="text-xs font-bold text-white flex items-center gap-1.5">
                       <Phone className="w-3.5 h-3.5 text-red-400" />
                       <span>رقم الموبايل للتوصيل السريع</span>
@@ -373,13 +373,13 @@ export default function LoginModal({
                           if (errorMessage) setErrorMessage('');
                         }}
                         placeholder="01XXXXXXXXX"
-                        className="flex-1 px-3 py-2 bg-[#141414] border border-white/10 rounded-xl text-xs font-bold text-white placeholder:text-[#737373] focus:outline-none focus:border-red-500 text-right"
+                        className="flex-1 px-3 py-2 bg-[#16171B] border border-white/10 rounded-xl text-xs font-bold text-white placeholder:text-[#737373] focus:outline-none focus:border-[#D92B2B] text-right"
                       />
                       <button
                         type="button"
                         disabled={isSavingPhone}
                         onClick={handleSaveProfilePhone}
-                        className="px-4 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                        className="px-4 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-60"
                       >
                         {isSavingPhone ? 'جاري الحفظ...' : 'حفظ'}
                       </button>
@@ -387,13 +387,13 @@ export default function LoginModal({
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 text-center">
-                    <div className="p-3.5 bg-[#202020] border border-white/[0.08] rounded-2xl">
+                    <div className="p-3.5 bg-[#23252C] border border-white/[0.08] rounded-2xl">
                       <div className="text-xl font-bold text-white tabular-nums">
                         {stats.totalOrders}
                       </div>
                       <div className="text-[11px] text-[#BDBDBD] font-medium">إجمالي الطلبات</div>
                     </div>
-                    <div className="p-3.5 bg-[#202020] border border-white/[0.08] rounded-2xl">
+                    <div className="p-3.5 bg-[#23252C] border border-white/[0.08] rounded-2xl">
                       <div className="text-xl font-bold text-red-400 tabular-nums">
                         {stats.totalSpent} <span className="text-xs">ج.م</span>
                       </div>
@@ -408,7 +408,7 @@ export default function LoginModal({
                     </h4>
 
                     {orders.length === 0 ? (
-                      <div className="p-6 text-center bg-[#202020] rounded-2xl border border-white/[0.08] text-[#8C8C8C] text-xs">
+                      <div className="p-6 text-center bg-[#23252C] rounded-2xl border border-white/[0.08] text-[#8C8C8C] text-xs">
                         لا توجد طلبات مسجلة حتى الآن.
                       </div>
                     ) : (
@@ -416,7 +416,7 @@ export default function LoginModal({
                         {orders.map((ord) => (
                           <div
                             key={ord.id}
-                            className="p-3 bg-[#202020] border border-white/[0.08] rounded-2xl text-xs space-y-1"
+                            className="p-3 bg-[#23252C] border border-white/[0.08] rounded-2xl text-xs space-y-1"
                           >
                             <div className="flex items-center justify-between font-bold">
                               <span className="text-white">طلب #{ord.orderNumber}</span>
@@ -442,7 +442,7 @@ export default function LoginModal({
                     type="button"
                     disabled={isLoading}
                     onClick={handleGoogleSignIn}
-                    className="w-full py-4 px-4 rounded-2xl bg-[#202020] hover:bg-[#2A2A2A] border border-white/15 hover:border-red-500/60 text-white font-bold text-sm transition-all flex items-center justify-between shadow-lg active:scale-[0.99] cursor-pointer disabled:opacity-60"
+                    className="w-full py-4 px-4 rounded-2xl bg-[#23252C] hover:bg-[#2C2E36] border border-white/15 hover:border-red-500/60 text-white font-bold text-sm transition-all flex items-center justify-between shadow-lg active:scale-[0.99] cursor-pointer disabled:opacity-60"
                   >
                     <div className="flex items-center gap-3">
                       {isLoading ? (
@@ -472,7 +472,7 @@ export default function LoginModal({
                     <ExternalLink className="w-4 h-4 text-[#8C8C8C] shrink-0" />
                   </button>
 
-                  <div className="p-3.5 rounded-2xl bg-[#202020] border border-white/[0.08] space-y-1 text-[11.5px] text-[#BDBDBD] leading-relaxed">
+                  <div className="p-3.5 rounded-2xl bg-[#23252C] border border-white/[0.08] space-y-1 text-[11.5px] text-[#BDBDBD] leading-relaxed">
                     <div className="flex items-center gap-1.5 font-bold text-white">
                       <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>مصادقة رسمية آمنة عبر Google</span>

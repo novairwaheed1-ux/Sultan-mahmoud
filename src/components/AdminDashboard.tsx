@@ -37,6 +37,9 @@ import {
   ArrowRight,
   Upload,
   Image as ImageIcon,
+  CreditCard,
+  MessageSquare,
+  XCircle,
 } from 'lucide-react';
 import type { Category, MenuItem, Offer, OrderRecord, SiteSettings } from '../types';
 import { DEFAULT_CATEGORIES } from '../data/storeDefaults';
@@ -50,7 +53,12 @@ import {
 import {
   subscribeToAllOrders,
   updateOrderStatusInFirestore,
+  updateOrderPaymentStatusInFirestore,
+  subscribeToReviews,
+  deleteReviewFromFirestore,
+  purgeAllReviewsInFirestore,
   getOptionalFirebaseToken,
+  type CustomerReview,
 } from '../lib/dbService';
 import {
   saveCategoryToFirestore,
@@ -60,14 +68,14 @@ import {
   saveSiteSettingsToFirestore,
   ensureCategoriesAndSettingsSeeded,
 } from '../lib/storefrontDbService';
-import { updateStoredOrderStatus } from '../utils/orderStorage';
+import { updateStoredOrderStatus, updateStoredOrderPaymentStatus } from '../utils/orderStorage';
 import { logoutAdmin, getAdminBearerToken } from '../utils/adminAuth';
 import { matchesArabicSearch } from '../utils/arabicSearch';
 import { isOfferCurrentlyValid } from '../utils/pricing';
 import { compressBannerImage } from '../utils/imageFilter';
 import { AdminDishModal } from './AdminDishModal';
 
-type AdminTab = 'overview' | 'menu' | 'categories' | 'offers' | 'orders' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'menu' | 'categories' | 'offers' | 'reviews' | 'settings';
 
 interface AdminDashboardProps {
   isOpen: boolean;
@@ -81,16 +89,29 @@ interface AdminDashboardProps {
 }
 
 const CATEGORY_IMAGE_OPTIONS = [
-  { label: 'فراخ شواية', url: '/images/categories/grilled-chicken.webp' },
-  { label: 'فرايد شيكن وبروستد', url: '/images/categories/broasted.jpeg' },
-  { label: 'الشاورما السوري', url: '/images/categories/syrian.jpeg' },
-  { label: 'فتة الشاورما', url: '/images/categories/fatta.webp' },
-  { label: 'المشويات على الفحم', url: '/images/categories/grill.jpeg' },
-  { label: 'ساندوتشات غربي', url: '/images/categories/western-sandwiches.jpeg' },
-  { label: 'وجبات غربي', url: '/images/categories/western-meals.webp' },
-  { label: 'الكريب', url: '/images/categories/crepe.jpeg' },
-  { label: 'قنابل السلطان', url: '/images/categories/fateela.jpeg' },
-  { label: 'الإضافات والمقبلات', url: '/images/categories/additions.webp' },
+  { label: 'فراخ شواية (الجديدة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp' },
+  { label: 'فرايد شيكن وبروستد (الجديدة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-5_086a51ee.webp' },
+  { label: 'وجبات الشاورما السوري (الجديدة)', url: '/assets/aistudio/Unknown-13_180cecda.webp' },
+  { label: 'ساندوتشات الشاورما (الجديدة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-3_9a77a2dd.webp' },
+  { label: 'فتة الشاورما (الجديدة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-4_7d3dc31c.webp' },
+  { label: 'المشويات على الفحم (الجديدة)', url: '/assets/aistudio/image_e53b0404640d_dd517d3b.webp' },
+  { label: 'ساندوتشات غربي (الجديدة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-7_b082290f.webp' },
+  { label: 'وجبات غربي (الجديدة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-6_726dbe61.webp' },
+  { label: 'الكريب (الجديدة)', url: '/assets/aistudio/Unknown-14_70521bd2.webp' },
+  { label: 'قنابل السلطان (الجديدة)', url: '/assets/aistudio/Unknown-24_58cf0b45.webp' },
+  { label: 'شاورما بالوزن (الجديدة)', url: '/assets/aistudio/Unknown-12_694dfbcf.webp' },
+  { label: 'الإضافات والمقبلات (الجديدة)', url: '/assets/aistudio/image_8f1c97db7d36_e6e678c8.webp' },
+  { label: 'المشروبات', url: '/dishes/drink_cola.webp' },
+  { label: 'فراخ شواية (كلاسيك)', url: '/images/categories/grilled-chicken.webp' },
+  { label: 'فرايد شيكن وبروستد (كلاسيك)', url: '/images/categories/broasted.jpeg' },
+  { label: 'الشاورما السوري (كلاسيك)', url: '/images/categories/syrian.jpeg' },
+  { label: 'فتة الشاورما (كلاسيك)', url: '/images/categories/fatta.webp' },
+  { label: 'المشويات على الفحم (كلاسيك)', url: '/images/categories/grill.jpeg' },
+  { label: 'ساندوتشات غربي (كلاسيك)', url: '/images/categories/western-sandwiches.jpeg' },
+  { label: 'وجبات غربي (كلاسيك)', url: '/images/categories/western-meals.webp' },
+  { label: 'الكريب (كلاسيك)', url: '/images/categories/crepe.jpeg' },
+  { label: 'قنابل السلطان (كلاسيك)', url: '/images/categories/fateela.jpeg' },
+  { label: 'الإضافات والمقبلات (كلاسيك)', url: '/images/categories/additions.webp' },
 ];
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -106,8 +127,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [updatingPaymentOrderId, setUpdatingPaymentOrderId] = useState<string | null>(null);
+  const [rejectingOrderTarget, setRejectingOrderTarget] = useState<any | null>(null);
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+
+  // Reviews states
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [deletingReviewId, setDeletingReviewId] = useState<string | null>(null);
+  const [isPurgeReviewsConfirmOpen, setIsPurgeReviewsConfirmOpen] = useState(false);
+  const [isPurgingReviews, setIsPurgingReviews] = useState(false);
 
   // Menu states
   const [searchQuery, setSearchQuery] = useState('');
@@ -138,8 +168,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     id: '',
     name: '',
     subtitle: '',
-    image: '/images/categories/syrian.jpeg',
-    icon: '/dishes/grill_chicken.webp',
+    image: '/assets/aistudio/Unknown-13_180cecda.webp',
+    icon: '/assets/aistudio/Unknown-13_180cecda.webp',
     sortOrder: 1,
     visible: true,
     discountPercent: 0,
@@ -170,6 +200,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Site Settings Form State
   const [settingsForm, setSettingsForm] = useState<SiteSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [previewReceiptOrder, setPreviewReceiptOrder] = useState<any | null>(null);
 
   useEffect(() => {
     setSettingsForm(settings);
@@ -179,10 +210,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!isOpen) return;
     void ensureMenuSeededInFirestore(menuItems);
     void ensureCategoriesAndSettingsSeeded();
-    const unsubscribe = subscribeToAllOrders((orders) => {
+    const unsubscribeOrders = subscribeToAllOrders((orders) => {
       setLiveOrders(orders);
     });
-    return () => unsubscribe();
+    const unsubscribeReviews = subscribeToReviews((list) => {
+      setReviews(list);
+    });
+    return () => {
+      unsubscribeOrders();
+      unsubscribeReviews();
+    };
   }, [isOpen]);
 
   const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
@@ -467,8 +504,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id: '',
       name: '',
       subtitle: '',
-      image: '/images/categories/syrian.jpeg',
-      icon: '/dishes/grill_chicken.webp',
+      image: '/assets/aistudio/Unknown-13_180cecda.webp',
+      icon: '/assets/aistudio/Unknown-13_180cecda.webp',
       sortOrder: sortedCategories.length + 1,
       visible: true,
       discountPercent: 0,
@@ -481,7 +518,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setCatForm({
       ...cat,
       subtitle: cat.subtitle || '',
-      image: cat.image || '/images/categories/syrian.jpeg',
+      image: cat.image || '/assets/aistudio/Unknown-13_180cecda.webp',
       sortOrder: cat.sortOrder ?? 1,
       visible: cat.visible !== false,
       discountPercent: cat.discountPercent ?? 0,
@@ -645,6 +682,99 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  // Payment Verification & Reviews Moderation Handlers
+  const handleVerifyOrderPayment = async (
+    ord: any,
+    nextPaymentStatus: 'paid' | 'rejected',
+    reason?: string
+  ) => {
+    setUpdatingPaymentOrderId(ord.id);
+    const cleanReason = (reason || '').trim();
+    const nowIso = new Date().toISOString();
+
+    setLiveOrders((prev) =>
+      prev.map((item) =>
+        item.id === ord.id
+          ? {
+              ...item,
+              paymentStatus: nextPaymentStatus,
+              paymentRejectionReason:
+                nextPaymentStatus === 'rejected'
+                  ? cleanReason || 'لم يتم التحقق من صحة إيصال التحويل، يرجى التواصل مع الإدارة.'
+                  : undefined,
+              paymentDetails: {
+                ...(item.paymentDetails || { type: 'bank_transfer' }),
+                status: nextPaymentStatus,
+                verifiedAt: nowIso,
+                rejectionReason:
+                  nextPaymentStatus === 'rejected'
+                    ? cleanReason || 'لم يتم التحقق من صحة إيصال التحويل، يرجى التواصل مع الإدارة.'
+                    : undefined,
+              },
+            }
+          : item
+      )
+    );
+    updateStoredOrderPaymentStatus(ord.id, nextPaymentStatus, cleanReason);
+
+    const ok = await updateOrderPaymentStatusInFirestore(
+      ord.id,
+      nextPaymentStatus,
+      cleanReason,
+      ord,
+      ord.paymentDetails
+    );
+    if (ok) {
+      showToast(
+        nextPaymentStatus === 'paid'
+          ? `تم تأكيد استلام الدفع للطلب #${ord.orderNumber || ord.id}`
+          : `تم رفض إيصال الدفع للطلب #${ord.orderNumber || ord.id}`,
+        nextPaymentStatus === 'paid' ? 'success' : 'info'
+      );
+    } else {
+      showToast('تعذر تحديث حالة الدفع في قاعدة البيانات', 'error');
+    }
+    setUpdatingPaymentOrderId(null);
+    setRejectingOrderTarget(null);
+    setRejectionReasonInput('');
+    if (previewReceiptOrder?.id === ord.id) {
+      setPreviewReceiptOrder(null);
+    }
+  };
+
+  const handleDeleteReview = async (review: CustomerReview) => {
+    if (!review.id) return;
+    setDeletingReviewId(review.id);
+    try {
+      await deleteReviewFromFirestore(review.id);
+      setReviews((prev) => prev.filter((r) => r.id !== review.id));
+      showToast(`تم حذف تقييم "${review.customerName}"`, 'info');
+    } catch {
+      showToast('تعذر حذف التقييم — تأكد من تسجيل الدخول بحساب الإدارة المعتمد', 'error');
+    } finally {
+      setDeletingReviewId(null);
+    }
+  };
+
+  const handlePurgeAllReviews = async () => {
+    setIsPurgingReviews(true);
+    try {
+      const res = await purgeAllReviewsInFirestore();
+      setReviews([]);
+      setIsPurgeReviewsConfirmOpen(false);
+      showToast(
+        res.deleted > 0
+          ? `تم مسح ${res.deleted} تقييم بنجاح من قاعدة البيانات`
+          : 'لا توجد تقييمات لحذفها',
+        'success'
+      );
+    } catch {
+      showToast('تعذر مسح التقييمات — تأكد من صلاحية حساب الإدارة', 'error');
+    } finally {
+      setIsPurgingReviews(false);
+    }
+  };
+
   const handleLogout = () => {
     logoutAdmin();
     onClose();
@@ -656,14 +786,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'menu', label: 'المنتجات', icon: <UtensilsCrossed className="w-4 h-4" />, badge: menuItems.length },
     { id: 'categories', label: 'التصنيفات', icon: <Layers className="w-4 h-4" />, badge: sortedCategories.length },
     { id: 'offers', label: 'العروض والخصومات', icon: <Tag className="w-4 h-4" />, badge: overviewStats.validOffersCount },
+    { id: 'reviews', label: 'تقييمات العملاء', icon: <Star className="w-4 h-4" />, badge: reviews.length },
     { id: 'settings', label: 'محتوى الموقع', icon: <Settings className="w-4 h-4" /> },
   ];
+
+  const reviewsAvgRating =
+    reviews.length > 0
+      ? (reviews.reduce((sum, r) => sum + (Number(r.rating) || 5), 0) / reviews.length).toFixed(1)
+      : '5.0';
 
   return (
     <div
       className={`${
         embeddedMode ? 'min-h-screen' : 'fixed inset-0 z-[280]'
-      } flex flex-col bg-[#101010] text-white overflow-hidden`}
+      } flex flex-col bg-[#111113] text-white overflow-hidden`}
       dir="rtl"
     >
       {/* Toast Notification */}
@@ -678,7 +814,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ? 'bg-emerald-950/95 text-emerald-200 border-emerald-500/50'
                 : notification.type === 'error'
                 ? 'bg-red-950/95 text-red-200 border-red-500/50'
-                : 'bg-[#1D1D1D] text-white border-white/[0.15]'
+                : 'bg-[#1B1C20] text-white border-white/[0.15]'
             }`}
           >
             <Sparkles className="w-4 h-4 shrink-0 text-red-400" />
@@ -688,9 +824,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </AnimatePresence>
 
       {/* Top Header */}
-      <header className="shrink-0 bg-[#141414] border-b border-white/[0.08] px-4 sm:px-6 py-3.5 flex items-center justify-between z-20">
+      <header className="shrink-0 bg-[#16171B] border-b border-white/[0.08] px-4 sm:px-6 py-3.5 flex items-center justify-between z-20">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#991B1B]/20 text-red-400 border border-red-500/35 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#D92B2B]/15 text-red-400 border border-red-500/35 flex items-center justify-center">
             <ShieldCheck className="w-5.5 h-5.5" />
           </div>
           <div>
@@ -701,12 +837,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 لوحة إدارة مطعم السلطان محمود
               </h1>
-              <span className="hidden sm:inline-flex text-[10px] font-bold bg-[#991B1B]/25 text-red-300 border border-red-500/30 px-2.5 py-0.5 rounded-md">
+              <span className="hidden sm:inline-flex text-[10px] font-bold bg-[#D92B2B]/20 text-red-300 border border-red-500/35 px-2.5 py-0.5 rounded-md">
                 تحكم مباشر
               </span>
             </div>
             <p className="text-[11px] text-[#BDBDBD] hidden sm:block">
-              إدارة الطلبات والمنيو والتصنيفات والعروض وإعدادات الواجهة
+              إدارة الطلبات والتحويلات والمنيو والتصنيفات والعروض والتقييمات
             </p>
           </div>
         </div>
@@ -718,7 +854,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               setEditingDish(null);
               setIsDishModalOpen(true);
             }}
-            className="flex items-center gap-1.5 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">صنف جديد</span>
@@ -727,7 +863,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={handleLogout}
-            className="p-2 rounded-xl bg-[#202020] hover:bg-red-500/15 border border-white/[0.08] text-[#BDBDBD] hover:text-red-400 transition-colors cursor-pointer"
+            className="p-2 rounded-xl bg-[#23252C] hover:bg-red-500/15 border border-white/[0.08] text-[#BDBDBD] hover:text-red-300 transition-colors cursor-pointer"
             title="تسجيل الخروج من الإدارة"
           >
             <LogOut className="w-4 h-4" />
@@ -736,7 +872,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-2 rounded-xl bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-[#23252C] hover:bg-[#2E313A] border border-white/[0.08] text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
             title="العودة للموقع"
           >
             <ArrowRight className="w-4 h-4" />
@@ -748,7 +884,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Main Layout: Sidebar + Content */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
         {/* Desktop Sidebar / Mobile Tab Bar */}
-        <aside className="shrink-0 bg-[#141414] border-b lg:border-b-0 lg:border-l border-white/[0.08] lg:w-64 p-2.5 sm:p-3 flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
+        <aside className="shrink-0 bg-[#16171B] border-b lg:border-b-0 lg:border-l border-white/[0.08] lg:w-64 p-2.5 sm:p-3 flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
           {tabsMeta.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -758,8 +894,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
                   active
-                    ? 'bg-[#991B1B] text-white border-red-500/40'
-                    : 'bg-transparent hover:bg-[#202020] text-[#BDBDBD] hover:text-white border-transparent'
+                    ? 'bg-[#D92B2B] text-white border-red-400/50'
+                    : 'bg-transparent hover:bg-[#23252C] text-[#BDBDBD] hover:text-white border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -769,7 +905,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {typeof tab.badge === 'number' && tab.badge > 0 && (
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
-                      active ? 'bg-black/30 text-white' : 'bg-[#202020] text-[#BDBDBD]'
+                      active ? 'bg-black/25 text-white' : 'bg-[#23252C] text-[#BDBDBD]'
                     }`}
                   >
                     {tab.badge}
@@ -786,7 +922,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeTab === 'overview' && (
             <div className="space-y-6 max-w-6xl">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
                     <span>إجمالي الطلبات</span>
                     <ClipboardList className="w-4 h-4 text-red-400" />
@@ -799,7 +935,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </p>
                 </div>
 
-                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
                     <span>إجمالي المبيعات</span>
                     <DollarSign className="w-4 h-4 text-emerald-400" />
@@ -812,10 +948,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </p>
                 </div>
 
-                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
                     <span>الأصناف والأقسام</span>
-                    <UtensilsCrossed className="w-4 h-4 text-amber-400" />
+                    <UtensilsCrossed className="w-4 h-4 text-red-400" />
                   </div>
                   <p className="text-2xl font-bold text-white tabular-nums">
                     {menuItems.length} صنف
@@ -825,7 +961,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </p>
                 </div>
 
-                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
                     <span>العروض السارية</span>
                     <Tag className="w-4 h-4 text-red-400" />
@@ -841,7 +977,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Top Dishes */}
-                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold text-white flex items-center gap-2">
                       <TrendingUp className="w-4 h-4 text-red-400" />
@@ -865,10 +1001,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {overviewStats.topDishes.map((d, idx) => (
                         <div
                           key={d.name}
-                          className="flex items-center justify-between bg-[#202020] border border-white/[0.06] rounded-xl px-3.5 py-2.5"
+                          className="flex items-center justify-between bg-[#23252C] border border-white/[0.06] rounded-xl px-3.5 py-2.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-6 h-6 rounded-lg bg-[#991B1B]/25 text-red-300 text-xs font-bold flex items-center justify-center shrink-0">
+                            <span className="w-6 h-6 rounded-lg bg-[#D92B2B]/20 text-red-300 text-xs font-bold flex items-center justify-center shrink-0">
                               {idx + 1}
                             </span>
                             <span className="text-xs font-bold text-white truncate">{d.name}</span>
@@ -884,7 +1020,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 {/* Latest Live Orders */}
-                <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold text-white flex items-center gap-2">
                       <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
@@ -908,7 +1044,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {liveOrders.slice(0, 5).map((ord) => (
                         <div
                           key={ord.id}
-                          className="flex items-center justify-between bg-[#202020] border border-white/[0.06] rounded-xl px-3.5 py-2.5"
+                          className="flex items-center justify-between bg-[#23252C] border border-white/[0.06] rounded-xl px-3.5 py-2.5"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -939,7 +1075,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 2: ORDERS ================= */}
           {activeTab === 'orders' && (
             <div className="space-y-4 max-w-6xl">
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
@@ -948,7 +1084,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div>
                       <h2 className="text-sm font-bold text-white">متابعة وتحديث الطلبات مباشرة</h2>
                       <p className="text-[11px] text-[#BDBDBD]">
-                        كل تحديث في حالة الطلب ينعكس لحظياً لدى العميل في شريط المتابعة
+                        كل تحديث في حالة الطلب أو الدفع ينعكس لحظياً لدى العميل في شريط المتابعة
                       </p>
                     </div>
                   </div>
@@ -960,7 +1096,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       value={orderSearchQuery}
                       onChange={(e) => setOrderSearchQuery(e.target.value)}
                       placeholder="ابحث برقم الطلب أو الهاتف أو الاسم..."
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
                     />
                   </div>
                 </div>
@@ -968,7 +1104,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {/* Status Filter Row */}
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06] text-xs">
                   {[
-                    { id: 'all', label: `الكل (${liveOrders.length})` },
+                    { id: 'all', label: `كل الطلبات (${liveOrders.length})` },
                     { id: 'received', label: 'تم الاستلام' },
                     { id: 'preparing', label: 'جاري التحضير' },
                     { id: 'on_the_way', label: 'في الطريق' },
@@ -981,8 +1117,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onClick={() => setOrderStatusFilter(st.id)}
                       className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
                         orderStatusFilter === st.id
-                          ? 'bg-[#991B1B] text-white'
-                          : 'bg-[#202020] hover:bg-[#2A2A2A] text-[#BDBDBD]'
+                          ? 'bg-[#D92B2B] text-white'
+                          : 'bg-[#23252C] hover:bg-[#2E313A] text-[#BDBDBD]'
                       }`}
                     >
                       {st.label}
@@ -992,7 +1128,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {filteredOrders.length === 0 ? (
-                <div className="text-center py-16 bg-[#181818] rounded-2xl border border-white/[0.08]">
+                <div className="text-center py-16 bg-[#1B1C20] rounded-2xl border border-white/[0.08]">
                   <ClipboardList className="w-11 h-11 text-[#606060] mx-auto mb-3" />
                   <h3 className="text-sm font-bold text-white">لا توجد طلبات مطابقة</h3>
                 </div>
@@ -1008,6 +1144,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ? ord.status
                         : 'preparing';
                     const isUpdating = updatingOrderId === ord.id;
+                    const isUpdatingPayment = updatingPaymentOrderId === ord.id;
+                    const proofImage: string | undefined = ord.paymentDetails?.proofImage;
+                    const transferRef: string | undefined = ord.paymentDetails?.transferReference;
+                    const paymentStatus = ord.paymentStatus || ord.paymentDetails?.status;
+                    const rejectionReason: string | undefined =
+                      ord.paymentRejectionReason || ord.paymentDetails?.rejectionReason;
+                    const isBankTransfer =
+                      ord.paymentDetails?.type === 'bank_transfer' ||
+                      Boolean(proofImage) ||
+                      paymentStatus === 'pending_verification' ||
+                      paymentStatus === 'paid' ||
+                      paymentStatus === 'rejected';
 
                     const handleStatusChange = async (newStatus: OrderRecord['status']) => {
                       setUpdatingOrderId(ord.id);
@@ -1029,7 +1177,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     return (
                       <div
                         key={ord.id}
-                        className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-3"
+                        className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-3"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -1037,12 +1185,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <span className="text-sm font-bold text-red-400 font-mono">
                                 #{ord.orderNumber || ord.id}
                               </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#242424] text-[#E0E0E0] border border-white/[0.08]">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#23252C] text-[#E0E0E0] border border-white/[0.08]">
                                 {ord.orderType === 'pickup' ? 'استلام من المطعم' : 'توصيل'}
                               </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#242424] text-emerald-300 border border-white/[0.08]">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#23252C] text-emerald-300 border border-white/[0.08]">
                                 {ord.paymentMethod}
                               </span>
+                              {paymentStatus === 'paid' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                  تم تأكيد الدفع ✓
+                                </span>
+                              )}
+                              {paymentStatus === 'rejected' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-500/20 text-red-300 border border-red-500/40">
+                                  تم رفض الإيصال
+                                </span>
+                              )}
+                              {paymentStatus === 'pending_verification' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#D92B2B]/20 text-red-300 border border-red-500/35">
+                                  بانتظار مراجعة الإيصال
+                                </span>
+                              )}
                             </div>
                             <h4 className="text-sm font-bold text-white mt-1.5">
                               {ord.customerName}
@@ -1063,7 +1226,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#E0E0E0] bg-[#121212] p-3 rounded-xl border border-white/[0.06]">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#E0E0E0] bg-[#16171B] p-3 rounded-xl border border-white/[0.06]">
                           <div className="flex items-center gap-1.5">
                             <Phone className="w-3.5 h-3.5 text-red-400 shrink-0" />
                             <span dir="ltr" className="font-mono">{ord.phone}</span>
@@ -1079,9 +1242,93 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
 
                         {ord.notes && (
-                          <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+                          <p className="text-xs text-red-200 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2">
                             ملاحظات: {ord.notes}
                           </p>
+                        )}
+
+                        {/* Bank Transfer Proof & Payment Verification Controls */}
+                        {isBankTransfer && (
+                          <div className="bg-[#16171B] border border-red-500/30 rounded-xl p-3 space-y-2.5">
+                            {proofImage ? (
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewReceiptOrder(ord)}
+                                    className="w-14 h-14 rounded-lg overflow-hidden border border-white/15 bg-black shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                                    title="تكبير صورة إيصال التحويل"
+                                  >
+                                    <img
+                                      src={proofImage}
+                                      alt="إيصال التحويل"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </button>
+                                  <div className="min-w-0">
+                                    <span className="text-[11px] font-bold text-red-300 block">
+                                      صورة إيصال التحويل المرفقة
+                                    </span>
+                                    {transferRef && (
+                                      <span className="text-[11px] text-[#BDBDBD] font-mono block truncate" dir="ltr">
+                                        مرجع: {transferRef}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewReceiptOrder(ord)}
+                                  className="px-3 py-1.5 rounded-lg bg-[#D92B2B]/15 hover:bg-[#D92B2B] text-red-300 hover:text-white border border-red-500/35 text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                                >
+                                  معاينة الإيصال
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 text-[11px] text-[#BDBDBD]">
+                                <CreditCard className="w-4 h-4 text-red-400 shrink-0" />
+                                <span>
+                                  تحويل بنكي / فيزا خارجي{' '}
+                                  {transferRef ? `(مرجع: ${transferRef})` : ''}
+                                </span>
+                              </div>
+                            )}
+
+                            {paymentStatus === 'rejected' && rejectionReason && (
+                              <div className="text-[11px] text-red-300 bg-red-950/40 border border-red-500/30 rounded-lg px-2.5 py-1.5">
+                                سبب الرفض: {rejectionReason}
+                              </div>
+                            )}
+
+                            <div className="flex items-center gap-2 pt-1 border-t border-white/[0.06]">
+                              <button
+                                type="button"
+                                disabled={isUpdatingPayment || paymentStatus === 'paid'}
+                                onClick={() => handleVerifyOrderPayment(ord, 'paid')}
+                                className={`flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border ${
+                                  paymentStatus === 'paid'
+                                    ? 'bg-emerald-600/25 border-emerald-500/40 text-emerald-300 cursor-default'
+                                    : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-400/40 text-white'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{paymentStatus === 'paid' ? 'تم تأكيد الدفع' : 'تأكيد الدفع'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isUpdatingPayment}
+                                onClick={() => {
+                                  setRejectingOrderTarget(ord);
+                                  setRejectionReasonInput(rejectionReason || '');
+                                }}
+                                className="flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border bg-[#23252C] hover:bg-red-950/60 border-red-500/35 text-red-300 hover:text-white"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>{paymentStatus === 'rejected' ? 'تعديل سبب الرفض' : 'رفض الإيصال'}</span>
+                              </button>
+                            </div>
+                          </div>
                         )}
 
                         {Array.isArray(ord.items) && ord.items.length > 0 && (
@@ -1121,11 +1368,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 className={`py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer border ${
                                   active
                                     ? btn.id === 'cancelled'
-                                      ? 'bg-red-600 text-white border-red-400'
+                                      ? 'bg-neutral-800 text-red-200 border-red-500/45'
                                       : btn.id === 'delivered'
                                       ? 'bg-emerald-600 text-white border-emerald-400'
-                                      : 'bg-[#991B1B] text-white border-red-400'
-                                    : 'bg-[#202020] text-[#BDBDBD] border-white/[0.06] hover:bg-[#2A2A2A] hover:text-white'
+                                      : 'bg-[#D92B2B] text-white border-red-400/60'
+                                    : 'bg-[#23252C] text-[#BDBDBD] border-white/[0.06] hover:bg-[#2E313A] hover:text-white'
                                 }`}
                               >
                                 {btn.icon}
@@ -1145,7 +1392,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 3: MENU PRODUCTS ================= */}
           {activeTab === 'menu' && (
             <div className="space-y-4 max-w-6xl">
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 space-y-3">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 text-[#8E8E8E] absolute right-3.5 top-1/2 -translate-y-1/2" />
@@ -1154,7 +1401,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="ابحث بالاسم، الوصف، السعر، أو القسم..."
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl pr-10 pl-3.5 py-2 text-xs text-white placeholder-[#707070] outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl pr-10 pl-3.5 py-2 text-xs text-white placeholder-[#707070] outline-none"
                     />
                   </div>
 
@@ -1162,7 +1409,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsAdvancedFilterOpen(!isAdvancedFilterOpen)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-white cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#23252C] hover:bg-[#2E313A] border border-white/[0.08] text-white cursor-pointer"
                     >
                       <Filter className="w-3.5 h-3.5 text-red-400" />
                       <span>فلاتر دقيقة</span>
@@ -1171,7 +1418,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsResetConfirmOpen(true)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-[#BDBDBD] hover:text-white cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#23252C] hover:bg-[#2E313A] border border-white/[0.08] text-[#BDBDBD] hover:text-white cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>استعادة الأصلي</span>
@@ -1193,7 +1440,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         value={minPriceFilter}
                         onChange={(e) => setMinPriceFilter(e.target.value)}
                         placeholder="من..."
-                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-[#111113] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
                       />
                     </div>
                     <div>
@@ -1203,7 +1450,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         value={maxPriceFilter}
                         onChange={(e) => setMaxPriceFilter(e.target.value)}
                         placeholder="إلى..."
-                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-[#111113] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
                       />
                     </div>
                     <div>
@@ -1211,7 +1458,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <select
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value as any)}
-                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
+                        className="w-full bg-[#111113] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
                       >
                         <option value="default">الافتراضي</option>
                         <option value="price-asc">السعر: الأقل</option>
@@ -1225,7 +1472,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <select
                         value={sizeFilter}
                         onChange={(e) => setSizeFilter(e.target.value as any)}
-                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
+                        className="w-full bg-[#111113] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
                       >
                         <option value="all">الكل</option>
                         <option value="multiple">أحجام متعددة</option>
@@ -1237,7 +1484,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <select
                         value={availabilityFilter}
                         onChange={(e) => setAvailabilityFilter(e.target.value as any)}
-                        className="w-full bg-[#101010] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
+                        className="w-full bg-[#111113] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
                       >
                         <option value="all">الكل</option>
                         <option value="available">متاح فقط</option>
@@ -1253,11 +1500,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onClick={() => setSelectedCategory('all')}
                     className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-bold cursor-pointer ${
                       selectedCategory === 'all'
-                        ? 'bg-[#991B1B] text-white'
-                        : 'bg-[#202020] text-[#BDBDBD] hover:text-white'
+                        ? 'bg-[#D92B2B] text-white'
+                        : 'bg-[#23252C] text-[#BDBDBD] hover:text-white'
                     }`}
                   >
-                    الكل ({categoryCounts.all || 0})
+                    جميع الأصناف ({categoryCounts.all || 0})
                   </button>
                   {sortedCategories.map((cat) => (
                     <button
@@ -1266,8 +1513,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onClick={() => setSelectedCategory(cat.id)}
                       className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-bold cursor-pointer ${
                         selectedCategory === cat.id
-                          ? 'bg-[#991B1B] text-white'
-                          : 'bg-[#202020] text-[#BDBDBD] hover:text-white'
+                          ? 'bg-[#D92B2B] text-white'
+                          : 'bg-[#23252C] text-[#BDBDBD] hover:text-white'
                       }`}
                     >
                       {cat.name} ({categoryCounts[cat.id] || 0})
@@ -1283,14 +1530,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   return (
                     <div
                       key={dish.id}
-                      className={`bg-[#181818] border rounded-2xl p-3.5 flex flex-col justify-between transition-colors ${
+                      className={`bg-[#1B1C20] border rounded-2xl p-3.5 flex flex-col justify-between transition-colors ${
                         isAvailable
                           ? 'border-white/[0.08] hover:border-white/[0.16]'
-                          : 'border-red-500/25 opacity-75'
+                          : 'border-red-500/30 opacity-75'
                       }`}
                     >
                       <div className="flex gap-3">
-                        <div className="w-20 h-20 rounded-xl shrink-0 bg-[#121212] border border-white/[0.06] flex items-center justify-center p-1.5">
+                        <div className="w-20 h-20 rounded-xl shrink-0 bg-[#16171B] border border-white/[0.06] flex items-center justify-center p-1.5">
                           <img
                             src={dish.image}
                             alt={dish.name}
@@ -1303,7 +1550,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <div className="flex items-start justify-between gap-1.5">
                             <h4 className="text-sm font-bold text-white truncate">{dish.name}</h4>
                             {Number(dish.discountPercent || 0) > 0 && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#991B1B] text-white shrink-0">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#D92B2B] text-white shrink-0">
                                 -{dish.discountPercent}%
                               </span>
                             )}
@@ -1332,7 +1579,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   if (e.key === 'Enter') handleQuickPriceSave(dish);
                                   if (e.key === 'Escape') setInlinePriceId(null);
                                 }}
-                                className="w-16 bg-[#101010] border border-red-500 rounded-lg px-2 py-0.5 text-xs text-white font-bold text-center outline-none"
+                                className="w-16 bg-[#111113] border border-[#D92B2B] rounded-lg px-2 py-0.5 text-xs text-white font-bold text-center outline-none"
                               />
                               <button
                                 type="button"
@@ -1349,7 +1596,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 setInlinePriceId(dish.id);
                                 setInlinePriceVal(dish.defaultPrice);
                               }}
-                              className="flex items-center gap-1 text-xs font-bold text-white bg-[#242424] hover:bg-[#2F2F2F] px-2.5 py-1 rounded-lg border border-white/[0.08] cursor-pointer"
+                              className="flex items-center gap-1 text-xs font-bold text-white bg-[#23252C] hover:bg-[#2E313A] px-2.5 py-1 rounded-lg border border-white/[0.08] cursor-pointer"
                             >
                               <span>{dish.defaultPrice} ج.م</span>
                               <Edit2 className="w-3 h-3 text-[#8E8E8E]" />
@@ -1364,7 +1611,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             className={`p-1.5 rounded-lg border text-[10px] font-bold cursor-pointer ${
                               isAvailable
                                 ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                                : 'bg-red-500/15 border-red-500/30 text-red-300'
+                                : 'bg-red-500/15 border-red-500/35 text-red-300'
                             }`}
                             title={isAvailable ? 'متاح - اضغط للإيقاف' : 'غير متاح - اضغط للتفعيل'}
                           >
@@ -1377,7 +1624,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             className={`p-1.5 rounded-lg border cursor-pointer ${
                               dish.isFeatured
                                 ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                                : 'bg-[#202020] border-white/[0.06] text-[#8E8E8E] hover:text-amber-300'
+                                : 'bg-[#23252C] border-white/[0.06] text-[#8E8E8E] hover:text-amber-300'
                             }`}
                             title="تمييز الصنف"
                           >
@@ -1390,7 +1637,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setEditingDish(dish);
                               setIsDishModalOpen(true);
                             }}
-                            className="p-1.5 rounded-lg bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.06] text-[#BDBDBD] hover:text-white cursor-pointer"
+                            className="p-1.5 rounded-lg bg-[#23252C] hover:bg-[#2E313A] border border-white/[0.06] text-[#BDBDBD] hover:text-white cursor-pointer"
                             title="تعديل"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -1399,7 +1646,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => setDeletingDishId(dish.id)}
-                            className="p-1.5 rounded-lg bg-[#202020] hover:bg-red-500/20 border border-white/[0.06] text-[#BDBDBD] hover:text-red-400 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-[#23252C] hover:bg-red-500/20 border border-white/[0.06] text-[#BDBDBD] hover:text-red-300 cursor-pointer"
                             title="حذف"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1416,7 +1663,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 4: CATEGORIES ================= */}
           {activeTab === 'categories' && (
             <div className="space-y-4 max-w-6xl">
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-white">إدارة التصنيفات والخصومات</h2>
                   <p className="text-[11px] text-[#BDBDBD]">
@@ -1427,14 +1674,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleSeedDefaultCategories}
-                    className="px-3.5 py-2 rounded-xl bg-[#202020] hover:bg-[#2A2A2A] border border-white/[0.08] text-xs font-bold text-[#BDBDBD] hover:text-white cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-[#23252C] hover:bg-[#2E313A] border border-white/[0.08] text-xs font-bold text-[#BDBDBD] hover:text-white cursor-pointer"
                   >
                     مزامنة التصنيفات الافتراضية
                   </button>
                   <button
                     type="button"
                     onClick={openCreateCategory}
-                    className="px-4 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>إضافة تصنيف</span>
@@ -1446,13 +1693,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {sortedCategories.map((cat) => (
                   <div
                     key={cat.id}
-                    className="bg-[#181818] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between"
+                    className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between"
                   >
-                    <div className="relative h-32 bg-[#121212]">
+                    <div className="relative h-32 bg-[#16171B]">
                       <img
-                        src={cat.image || '/images/categories/syrian.jpeg'}
+                        src={cat.image || '/assets/aistudio/Unknown-13_180cecda.webp'}
                         alt={cat.name}
-                        className="w-full h-full object-cover object-[center_84%] scale-[1.08]"
+                        className="w-full h-full object-cover object-center"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
                       <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
@@ -1460,7 +1707,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ترتيب: {cat.sortOrder ?? 1}
                         </span>
                         {Number(cat.discountPercent || 0) > 0 && (
-                          <span className="text-[10px] font-bold bg-[#991B1B] px-2 py-0.5 rounded-md text-white">
+                          <span className="text-[10px] font-extrabold bg-[#D92B2B] px-2 py-0.5 rounded-md text-white">
                             خصم {cat.discountPercent}%
                           </span>
                         )}
@@ -1488,7 +1735,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => openEditCategory(cat)}
-                          className="p-2 rounded-lg bg-[#202020] hover:bg-[#2A2A2A] text-white cursor-pointer"
+                          className="p-2 rounded-lg bg-[#23252C] hover:bg-[#2E313A] text-white cursor-pointer"
                           title="تعديل التصنيف"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
@@ -1496,7 +1743,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteCategory(cat)}
-                          className="p-2 rounded-lg bg-[#202020] hover:bg-red-500/20 text-[#BDBDBD] hover:text-red-400 cursor-pointer"
+                          className="p-2 rounded-lg bg-[#23252C] hover:bg-red-500/20 text-[#BDBDBD] hover:text-red-300 cursor-pointer"
                           title="حذف التصنيف"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1512,7 +1759,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 5: OFFERS ================= */}
           {activeTab === 'offers' && (
             <div className="space-y-4 max-w-6xl">
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-white">إدارة العروض الترويجية والخصومات</h2>
                   <p className="text-[11px] text-[#BDBDBD]">
@@ -1522,7 +1769,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={openCreateOffer}
-                  className="px-4 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>إنشاء عرض جديد</span>
@@ -1530,7 +1777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {offers.length === 0 ? (
-                <div className="text-center py-16 bg-[#181818] rounded-2xl border border-white/[0.08]">
+                <div className="text-center py-16 bg-[#1B1C20] rounded-2xl border border-white/[0.08]">
                   <Tag className="w-11 h-11 text-[#606060] mx-auto mb-3" />
                   <h3 className="text-sm font-bold text-white">لا توجد عروض مسجلة حالياً</h3>
                   <p className="text-xs text-[#8E8E8E] mt-1">
@@ -1544,10 +1791,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     return (
                       <div
                         key={offer.id}
-                        className="bg-[#181818] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between gap-4"
+                        className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between gap-4"
                       >
                         {offer.bannerImage && (
-                          <div className="w-full h-36 bg-[#101010] overflow-hidden border-b border-white/[0.06]">
+                          <div className="w-full h-36 bg-[#111113] overflow-hidden border-b border-white/[0.06]">
                             <img
                               src={offer.bannerImage}
                               alt={offer.title}
@@ -1558,14 +1805,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-[#991B1B] text-white">
+                              <span className="text-xs font-extrabold px-2.5 py-1 rounded-md bg-[#D92B2B] text-white">
                                 خصم {offer.discountPercent}%
                               </span>
                               <span
                                 className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md ${
                                   isValidNow
                                     ? 'bg-emerald-500/15 text-emerald-300'
-                                    : 'bg-[#262626] text-[#8E8E8E]'
+                                    : 'bg-[#23252C] text-[#8E8E8E]'
                                 }`}
                               >
                                 {isValidNow ? 'ساري الآن' : 'غير فعّال حالياً'}
@@ -1600,7 +1847,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => openEditOffer(offer)}
-                              className="px-3 py-1.5 rounded-lg bg-[#202020] hover:bg-[#2A2A2A] text-xs font-bold text-white cursor-pointer flex items-center gap-1"
+                              className="px-3 py-1.5 rounded-lg bg-[#23252C] hover:bg-[#2E313A] text-xs font-bold text-white cursor-pointer flex items-center gap-1"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                               <span>تعديل</span>
@@ -1608,7 +1855,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDeleteOffer(offer)}
-                              className="px-3 py-1.5 rounded-lg bg-[#202020] hover:bg-red-500/20 text-xs font-bold text-[#BDBDBD] hover:text-red-400 cursor-pointer flex items-center gap-1"
+                              className="px-3 py-1.5 rounded-lg bg-[#23252C] hover:bg-red-500/20 text-xs font-bold text-[#BDBDBD] hover:text-red-300 cursor-pointer flex items-center gap-1"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               <span>حذف</span>
@@ -1623,10 +1870,133 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
+          {/* ================= TAB 5b: CUSTOMER REVIEWS MODERATION ================= */}
+          {activeTab === 'reviews' && (
+            <div className="space-y-4 max-w-6xl">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <span>إدارة تقييمات العملاء ({reviews.length})</span>
+                      <span className="inline-flex items-center gap-1 text-[11px] bg-[#23252C] px-2 py-0.5 rounded-md text-amber-300 border border-white/[0.08]">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        <span>{reviewsAvgRating}</span>
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-[#BDBDBD]">
+                      مراجعة تقييمات العملاء وحذف أي تعليق أو مسح جميع التقييمات دفعة واحدة
+                    </p>
+                  </div>
+                </div>
+
+                {reviews.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={isPurgingReviews}
+                    onClick={() => setIsPurgeReviewsConfirmOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>مسح جميع التقييمات</span>
+                  </button>
+                )}
+              </div>
+
+              {reviews.length === 0 ? (
+                <div className="text-center py-16 bg-[#1B1C20] rounded-2xl border border-white/[0.08]">
+                  <Star className="w-11 h-11 text-[#606060] mx-auto mb-3" />
+                  <h3 className="text-sm font-bold text-white">لا توجد تقييمات مسجلة حالياً</h3>
+                  <p className="text-xs text-[#8E8E8E] mt-1">
+                    ستظهر هنا تقييمات العملاء المرسلة من الموقع لإدارتها ومراجعتها
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {reviews.map((rev) => {
+                    const isDeleting = deletingReviewId === rev.id;
+                    const formattedDate = rev.createdAt
+                      ? new Intl.DateTimeFormat('ar-EG', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        }).format(new Date(rev.createdAt))
+                      : '';
+                    return (
+                      <div
+                        key={rev.id}
+                        className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h4 className="text-sm font-bold text-white">
+                                  {rev.customerName || 'عميل'}
+                                </h4>
+                                {rev.verified && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                    موثق
+                                  </span>
+                                )}
+                              </div>
+                              {formattedDate && (
+                                <span className="text-[11px] text-[#8E8E8E] block mt-0.5">
+                                  {formattedDate}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {[1, 2, 3, 4, 5].map((starNum) => (
+                                <Star
+                                  key={starNum}
+                                  className={`w-3.5 h-3.5 ${
+                                    starNum <= (Number(rev.rating) || 5)
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : 'text-[#444]'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          {rev.dishName && (
+                            <span className="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-[#23252C] text-red-300 border border-red-500/25">
+                              {rev.dishName}
+                            </span>
+                          )}
+
+                          <p className="text-xs text-[#E5E5E5] leading-relaxed bg-[#16171B] border border-white/[0.06] rounded-xl p-3">
+                            {rev.comment}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-end pt-2 border-t border-white/[0.06]">
+                          <button
+                            type="button"
+                            disabled={isDeleting || !rev.id}
+                            onClick={() => handleDeleteReview(rev)}
+                            className="px-3 py-1.5 rounded-lg bg-[#23252C] hover:bg-[#D92B2B] text-xs font-bold text-red-300 hover:text-white cursor-pointer flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{isDeleting ? 'جاري الحذف...' : 'حذف التقييم'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* ================= TAB 6: SITE CONTENT & SETTINGS ================= */}
           {activeTab === 'settings' && (
             <form onSubmit={handleSaveSettings} className="space-y-5 max-w-4xl">
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                 <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
                   محتوى قسم الهيرو الرئيسي
                 </h2>
@@ -1641,7 +2011,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, heroTitle: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -1654,7 +2024,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, heroSubtitle: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
                     />
                   </div>
                   <div>
@@ -1667,7 +2037,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, heroImage: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                       dir="ltr"
                     />
                   </div>
@@ -1685,7 +2055,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             heroOfferEnabled: e.target.checked,
                           }))
                         }
-                        className="w-4 h-4 accent-[#991B1B] cursor-pointer"
+                        className="w-4 h-4 accent-[#D92B2B] cursor-pointer"
                       />
                       <input
                         type="text"
@@ -1696,14 +2066,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             heroOfferBadgeText: e.target.value,
                           }))
                         }
-                        className="flex-1 bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                        className="flex-1 bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                       />
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                 <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
                   قسم الاستلام من المطعم
                 </h2>
@@ -1718,7 +2088,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, pickupTitle: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                   <div>
@@ -1734,7 +2104,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           pickupTimeEstimate: e.target.value,
                         }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -1750,13 +2120,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           pickupDescription: e.target.value,
                         }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] focus:border-red-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="bg-[#181818] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                 <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
                   بيانات التواصل والفوتر
                 </h2>
@@ -1771,7 +2141,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, contactPhone: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                       dir="ltr"
                     />
                   </div>
@@ -1785,7 +2155,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, secondaryPhone: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                       dir="ltr"
                     />
                   </div>
@@ -1799,7 +2169,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, whatsappPhone: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                       dir="ltr"
                     />
                   </div>
@@ -1813,7 +2183,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, address: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                   <div>
@@ -1826,7 +2196,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, workingHours: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                   <div className="sm:col-span-3">
@@ -1839,7 +2209,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) =>
                         setSettingsForm((prev) => ({ ...prev, footerAbout: e.target.value }))
                       }
-                      className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
                     />
                   </div>
                 </div>
@@ -1849,7 +2219,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="px-6 py-3 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-sm flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="px-6 py-3 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-sm flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {savingSettings ? (
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1886,7 +2256,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <form
             onSubmit={handleSaveCategory}
-            className="bg-[#161616] border border-white/[0.1] rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl"
+            className="bg-[#16171B] border border-white/[0.1] rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <h3 className="text-base font-bold text-white">
@@ -1895,7 +2265,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsCategoryModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#242424] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#23252C] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1909,7 +2279,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   required
                   value={catForm.name}
                   onChange={(e) => setCatForm((p) => ({ ...p, name: e.target.value }))}
-                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                  className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
 
@@ -1919,7 +2289,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="text"
                   value={catForm.subtitle || ''}
                   onChange={(e) => setCatForm((p) => ({ ...p, subtitle: e.target.value }))}
-                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                  className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
 
@@ -1933,7 +2303,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setCatForm((p) => ({ ...p, sortOrder: Number(e.target.value) || 1 }))
                     }
-                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white outline-none"
+                    className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3 py-2 text-sm text-white outline-none"
                   />
                 </div>
                 <div>
@@ -1949,7 +2319,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         discountPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
                       }))
                     }
-                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white outline-none"
+                    className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3 py-2 text-sm text-white outline-none"
                   />
                 </div>
               </div>
@@ -1957,9 +2327,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div>
                 <label className="block text-xs font-bold text-[#E0E0E0] mb-1">صورة القسم</label>
                 <select
-                  value={catForm.image || '/images/categories/syrian.jpeg'}
+                  value={catForm.image || '/assets/aistudio/Unknown-13_180cecda.webp'}
                   onChange={(e) => setCatForm((p) => ({ ...p, image: e.target.value }))}
-                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white outline-none cursor-pointer"
+                  className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3 py-2 text-sm text-white outline-none cursor-pointer"
                 >
                   {CATEGORY_IMAGE_OPTIONS.map((opt) => (
                     <option key={opt.url} value={opt.url}>
@@ -1969,13 +2339,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </select>
               </div>
 
-              <label className="flex items-center justify-between bg-[#1D1D1D] border border-white/[0.08] rounded-xl px-3.5 py-2.5 cursor-pointer">
+              <label className="flex items-center justify-between bg-[#1B1C20] border border-white/[0.08] rounded-xl px-3.5 py-2.5 cursor-pointer">
                 <span className="text-xs font-bold text-white">إظهار التصنيف في الواجهة</span>
                 <input
                   type="checkbox"
                   checked={catForm.visible !== false}
                   onChange={(e) => setCatForm((p) => ({ ...p, visible: e.target.checked }))}
-                  className="w-4 h-4 accent-[#991B1B]"
+                  className="w-4 h-4 accent-[#D92B2B]"
                 />
               </label>
             </div>
@@ -1984,14 +2354,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsCategoryModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-[#242424] text-xs font-bold text-[#BDBDBD] cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[#23252C] text-xs font-bold text-[#BDBDBD] cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
                 disabled={savingCategory}
-                className="px-5 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-xs font-extrabold text-white cursor-pointer"
               >
                 {savingCategory ? 'جاري الحفظ...' : 'حفظ التصنيف'}
               </button>
@@ -2008,7 +2378,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <form
             onSubmit={handleSaveOffer}
-            className="bg-[#161616] border border-white/[0.1] rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl my-auto"
+            className="bg-[#16171B] border border-white/[0.1] rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl my-auto"
           >
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <h3 className="text-base font-bold text-white">
@@ -2017,7 +2387,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsOfferModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#242424] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#23252C] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2032,7 +2402,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={offerForm.title}
                   onChange={(e) => setOfferForm((p) => ({ ...p, title: e.target.value }))}
                   placeholder="مثال: عرض الويك إند على المشويات"
-                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                  className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
 
@@ -2042,12 +2412,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   rows={2}
                   value={offerForm.description}
                   onChange={(e) => setOfferForm((p) => ({ ...p, description: e.target.value }))}
-                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3.5 py-2 text-sm text-white outline-none resize-none"
+                  className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2 text-sm text-white outline-none resize-none"
                 />
               </div>
 
               {/* Offer Banner Image Upload */}
-              <div className="p-3.5 rounded-2xl bg-[#1D1D1D] border border-white/[0.08] space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-[#1B1C20] border border-white/[0.08] space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-white flex items-center gap-1.5">
                     <ImageIcon className="w-4 h-4 text-red-400" />
@@ -2065,7 +2435,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 {offerForm.bannerImage && (
-                  <div className="w-full aspect-[16/9] max-h-36 rounded-xl overflow-hidden bg-[#101010] border border-white/[0.08]">
+                  <div className="w-full aspect-[16/9] max-h-36 rounded-xl overflow-hidden bg-[#111113] border border-white/[0.08]">
                     <img
                       src={offerForm.bannerImage}
                       alt="معاينة صورة العرض"
@@ -2086,7 +2456,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     disabled={isUploadingOfferImage}
                     onClick={() => offerImageInputRef.current?.click()}
-                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#242424] hover:bg-[#2F2F2F] border border-white/[0.1] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#23252C] hover:bg-[#2E313A] border border-white/[0.1] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-60"
                   >
                     <Upload className="w-3.5 h-3.5 text-red-400" />
                     <span>{isUploadingOfferImage ? 'جاري الرفع...' : 'رفع صورة من جهازك'}</span>
@@ -2099,7 +2469,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setOfferForm((p) => ({ ...p, bannerImage: e.target.value || null }))
                     }
                     placeholder="أو الصق رابط صورة مباشر https://..."
-                    className="flex-1 bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
+                    className="flex-1 bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
                   />
                 </div>
               </div>
@@ -2119,7 +2489,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         discountPercent: Math.max(1, Math.min(90, Number(e.target.value) || 10)),
                       }))
                     }
-                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white font-bold outline-none"
+                    className="w-full bg-[#111113] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white font-bold outline-none"
                   />
                 </div>
                 <div>
@@ -2128,7 +2498,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="date"
                     value={offerForm.startDate || ''}
                     onChange={(e) => setOfferForm((p) => ({ ...p, startDate: e.target.value }))}
-                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    className="w-full bg-[#111113] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white outline-none"
                   />
                 </div>
                 <div>
@@ -2137,7 +2507,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="date"
                     value={offerForm.endDate || ''}
                     onChange={(e) => setOfferForm((p) => ({ ...p, endDate: e.target.value }))}
-                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    className="w-full bg-[#111113] border border-white/[0.1] rounded-xl px-3 py-2 text-xs text-white outline-none"
                   />
                 </div>
               </div>
@@ -2152,7 +2522,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       targetType: e.target.value as Offer['targetType'],
                     }))
                   }
-                  className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white outline-none cursor-pointer"
+                  className="w-full bg-[#111113] border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white outline-none cursor-pointer"
                 >
                   <option value="all">على جميع أصناف المطعم</option>
                   <option value="category">على قسم محدد</option>
@@ -2166,7 +2536,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <select
                     value={offerForm.categoryId || ''}
                     onChange={(e) => setOfferForm((p) => ({ ...p, categoryId: e.target.value }))}
-                    className="w-full bg-[#101010] border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white outline-none cursor-pointer"
+                    className="w-full bg-[#111113] border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white outline-none cursor-pointer"
                   >
                     {sortedCategories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -2178,13 +2548,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
 
               {offerForm.targetType === 'items' && (
-                <div className="bg-[#101010] border border-white/[0.1] rounded-xl p-3 space-y-2">
+                <div className="bg-[#111113] border border-white/[0.1] rounded-xl p-3 space-y-2">
                   <input
                     type="text"
                     value={offerItemSearch}
                     onChange={(e) => setOfferItemSearch(e.target.value)}
                     placeholder="ابحث عن الأصناف لإضافتها للعرض..."
-                    className="w-full bg-[#181818] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white outline-none"
+                    className="w-full bg-[#1B1C20] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white outline-none"
                   />
                   <div className="max-h-36 overflow-y-auto space-y-1">
                     {menuItems
@@ -2198,7 +2568,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         return (
                           <label
                             key={m.id}
-                            className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1D1D1D] cursor-pointer text-xs"
+                            className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1B1C20] cursor-pointer text-xs"
                           >
                             <span className="truncate text-white">{m.name}</span>
                             <input
@@ -2211,7 +2581,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   : prev.filter((id) => id !== m.id);
                                 setOfferForm((p) => ({ ...p, itemIds: next }));
                               }}
-                              className="w-4 h-4 accent-[#991B1B]"
+                              className="w-4 h-4 accent-[#D92B2B]"
                             />
                           </label>
                         );
@@ -2220,13 +2590,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
 
-              <label className="flex items-center justify-between bg-[#1D1D1D] border border-white/[0.08] rounded-xl px-3.5 py-2.5 cursor-pointer">
+              <label className="flex items-center justify-between bg-[#1B1C20] border border-white/[0.08] rounded-xl px-3.5 py-2.5 cursor-pointer">
                 <span className="text-xs font-bold text-white">تفعيل العرض الآن</span>
                 <input
                   type="checkbox"
                   checked={offerForm.active}
                   onChange={(e) => setOfferForm((p) => ({ ...p, active: e.target.checked }))}
-                  className="w-4 h-4 accent-[#991B1B]"
+                  className="w-4 h-4 accent-[#D92B2B]"
                 />
               </label>
             </div>
@@ -2235,19 +2605,189 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsOfferModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-[#242424] text-xs font-bold text-[#BDBDBD] cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[#23252C] text-xs font-bold text-[#BDBDBD] cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
                 disabled={savingOffer}
-                className="px-5 py-2 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-xs font-extrabold text-white cursor-pointer"
               >
                 {savingOffer ? 'جاري الحفظ...' : 'حفظ العرض'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Receipt Proof Zoom Modal with Confirm / Reject Actions */}
+      {previewReceiptOrder && previewReceiptOrder.paymentDetails?.proofImage && (
+        <div
+          className="fixed inset-0 z-[340] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          dir="rtl"
+          onClick={() => setPreviewReceiptOrder(null)}
+        >
+          <div
+            className="bg-[#16171B] border border-red-500/35 rounded-3xl p-4 sm:p-5 max-w-xl w-full space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  معاينة إيصال التحويل البنكي #{previewReceiptOrder.orderNumber || previewReceiptOrder.id}
+                </h3>
+                <p className="text-[11px] text-[#BDBDBD]">
+                  {previewReceiptOrder.customerName} • الإجمالي: {previewReceiptOrder.grandTotal} ج.م
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptOrder(null)}
+                className="w-8 h-8 rounded-full bg-[#23252C] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-[60vh] overflow-auto rounded-2xl bg-[#111113] border border-white/[0.08] flex items-center justify-center p-2">
+              <img
+                src={previewReceiptOrder.paymentDetails.proofImage}
+                alt="إيصال التحويل البنكي"
+                className="max-w-full max-h-[55vh] object-contain rounded-xl"
+              />
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={updatingPaymentOrderId === previewReceiptOrder.id}
+                onClick={() => handleVerifyOrderPayment(previewReceiptOrder, 'paid')}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>تأكيد استلام الدفع</span>
+              </button>
+              <button
+                type="button"
+                disabled={updatingPaymentOrderId === previewReceiptOrder.id}
+                onClick={() => {
+                  const target = previewReceiptOrder;
+                  setPreviewReceiptOrder(null);
+                  setRejectingOrderTarget(target);
+                  setRejectionReasonInput(
+                    target.paymentRejectionReason || target.paymentDetails?.rejectionReason || ''
+                  );
+                }}
+                className="flex-1 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <XCircle className="w-4 h-4" />
+                <span>رفض الإيصال</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Receipt Reason Modal */}
+      {rejectingOrderTarget && (
+        <div
+          className="fixed inset-0 z-[345] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          dir="rtl"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleVerifyOrderPayment(rejectingOrderTarget, 'rejected', rejectionReasonInput);
+            }}
+            className="bg-[#16171B] border border-red-500/40 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <XCircle className="w-5 h-5 text-red-400" />
+                <span>رفض إيصال التحويل</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRejectingOrderTarget(null)}
+                className="w-8 h-8 rounded-full bg-[#23252C] text-[#BDBDBD] hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#BDBDBD] leading-relaxed">
+              طلب رقم{' '}
+              <span className="font-mono font-bold text-white">
+                #{rejectingOrderTarget.orderNumber || rejectingOrderTarget.id}
+              </span>{' '}
+              باسم <span className="font-bold text-white">{rejectingOrderTarget.customerName}</span>.
+              سيظهر سبب الرفض للعميل فوراً في شاشة التتبع.
+            </p>
+
+            <div>
+              <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                سبب الرفض (اختياري)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectionReasonInput}
+                onChange={(e) => setRejectionReasonInput(e.target.value)}
+                placeholder="مثال: صورة الإيصال غير واضحة أو المبلغ المحول غير مطابق..."
+                className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#707070] outline-none resize-none"
+              />
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={updatingPaymentOrderId === rejectingOrderTarget.id}
+                className="flex-1 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-60"
+              >
+                {updatingPaymentOrderId === rejectingOrderTarget.id ? 'جاري التحديث...' : 'تأكيد رفض الإيصال'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRejectingOrderTarget(null)}
+                className="px-4 py-2.5 bg-[#23252C] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Purge All Reviews Confirmation Modal */}
+      {isPurgeReviewsConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[345] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          dir="rtl"
+        >
+          <div className="bg-[#16171B] border border-red-500/40 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-[#D92B2B]/15 text-red-400 border border-red-500/35 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-bold text-white">مسح جميع تقييمات العملاء</h3>
+            <p className="text-xs text-[#BDBDBD] leading-relaxed">
+              هل أنت متأكد من حذف جميع التقييمات ({reviews.length} تقييم) نهائياً من قاعدة البيانات؟ لا يمكن التراجع عن هذا الإجراء.
+            </p>
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isPurgingReviews}
+                onClick={handlePurgeAllReviews}
+                className="flex-1 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-60"
+              >
+                {isPurgingReviews ? 'جاري المسح...' : 'نعم، امسح الكل'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPurgeReviewsConfirmOpen(false)}
+                className="px-4 py-2.5 bg-[#23252C] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -2257,8 +2797,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="fixed inset-0 z-[330] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
           dir="rtl"
         >
-          <div className="bg-[#161616] border border-red-500/35 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-red-500/15 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
+          <div className="bg-[#16171B] border border-red-500/35 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-[#D92B2B]/15 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <h3 className="text-base font-bold text-white">تأكيد حذف الصنف من القائمة</h3>
@@ -2273,14 +2813,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => handleDeleteDish(deletingDishId)}
-                className="flex-1 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+                className="flex-1 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold py-2.5 rounded-xl text-xs cursor-pointer"
               >
                 نعم، احذف
               </button>
               <button
                 type="button"
                 onClick={() => setDeletingDishId(null)}
-                className="px-4 py-2.5 bg-[#242424] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2.5 bg-[#23252C] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
               >
                 إلغاء
               </button>
@@ -2295,8 +2835,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="fixed inset-0 z-[330] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
           dir="rtl"
         >
-          <div className="bg-[#161616] border border-white/[0.12] rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-[#991B1B]/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
+          <div className="bg-[#16171B] border border-white/[0.12] rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-[#D92B2B]/15 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
               <RotateCcw className="w-6 h-6" />
             </div>
             <h3 className="text-base font-bold text-white">استعادة القائمة الأصلية</h3>
@@ -2307,14 +2847,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={handleResetMenu}
-                className="flex-1 bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+                className="flex-1 bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold py-2.5 rounded-xl text-xs cursor-pointer"
               >
                 تأكيد الاستعادة
               </button>
               <button
                 type="button"
                 onClick={() => setIsResetConfirmOpen(false)}
-                className="px-4 py-2.5 bg-[#242424] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2.5 bg-[#23252C] text-[#BDBDBD] hover:text-white rounded-xl text-xs font-bold cursor-pointer"
               >
                 إلغاء
               </button>

@@ -113,25 +113,17 @@ export interface OrderItemDetail {
 }
 
 export interface PaymentDetails {
-  type: 'card' | 'wallet' | 'fawry' | 'cash';
-  status: 'paid' | 'pending' | 'cash_on_delivery';
+  type: 'cash' | 'bank_transfer';
+  status: 'paid' | 'pending_verification' | 'cash_on_delivery' | 'rejected';
   transactionId?: string;
-  bankName?: string;
-  cardBrand?: 'visa' | 'mastercard' | 'meeza' | 'other';
-  cardLast4?: string;
-  walletProvider?:
-    | 'vodafone'
-    | 'orange'
-    | 'etisalat'
-    | 'fawry'
-    | 'we'
-    | 'halan'
-    | 'mashreq'
-    | 'instapay';
-  walletSenderNumber?: string;
-  walletReceiverNumber?: string;
-  fawryReference?: string;
+  transferMethodLabel?: string;
+  transferReference?: string;
+  proofImage?: string;
+  uploadedAt?: string;
   paidAt?: string;
+  rejectionReason?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
 }
 
 export interface OrderRecord {
@@ -155,7 +147,8 @@ export interface OrderRecord {
   floorApartment?: string;
   notes?: string;
   paymentMethod: string;
-  paymentStatus?: 'paid' | 'pending' | 'cash_on_delivery';
+  paymentStatus?: 'paid' | 'pending_verification' | 'pending' | 'cash_on_delivery' | 'rejected';
+  paymentRejectionReason?: string;
   paymentDetails?: PaymentDetails;
   userEmail?: string;
   isGuest?: boolean;

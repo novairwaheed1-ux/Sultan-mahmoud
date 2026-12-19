@@ -70,11 +70,11 @@ export default function CartDrawer({
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 280, mass: 0.85 }}
-            className="fixed inset-y-0 left-0 w-full max-w-[460px] bg-[#141414] text-white z-[201] flex flex-col overflow-hidden shadow-2xl border-r border-white/10"
+            className="fixed inset-y-0 left-0 w-full max-w-[460px] bg-[#16171B] text-white z-[201] flex flex-col overflow-hidden shadow-2xl border-r border-white/10"
             dir="rtl"
           >
             {/* Header */}
-            <div className="px-6 pt-5 pb-4 bg-[#181818] border-b border-white/[0.08]">
+            <div className="px-6 pt-5 pb-4 bg-[#1B1C20] border-b border-white/[0.08]">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2
@@ -92,7 +92,7 @@ export default function CartDrawer({
                   type="button"
                   onClick={onClose}
                   aria-label="إغلاق السلة"
-                  className="w-10 h-10 shrink-0 rounded-xl border border-white/15 bg-[#202020] hover:bg-[#991B1B] text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-10 h-10 shrink-0 rounded-xl border border-white/15 bg-[#23252C] hover:bg-[#D92B2B] hover:border-[#D92B2B] text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -105,9 +105,9 @@ export default function CartDrawer({
                 items.map((item) => (
                   <div
                     key={item.id}
-                    className="p-3.5 rounded-2xl bg-[#202020] border border-white/[0.08] flex items-center gap-3.5"
+                    className="p-3.5 rounded-2xl bg-[#23252C] border border-white/[0.08] flex items-center gap-3.5"
                   >
-                    <div className="w-18 h-18 rounded-xl bg-[#141414] border border-white/[0.06] shrink-0 p-1.5 flex items-center justify-center">
+                    <div className="w-18 h-18 rounded-xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.06] shrink-0 p-1.5 flex items-center justify-center">
                       <img
                         referrerPolicy="no-referrer"
                         src={item.image}
@@ -137,7 +137,7 @@ export default function CartDrawer({
                       )}
 
                       <div className="mt-2.5 flex items-center gap-3 flex-wrap">
-                        <div className="inline-flex items-center rounded-lg bg-[#141414] border border-white/10 text-white">
+                        <div className="inline-flex items-center rounded-lg bg-[#16171B] border border-white/10 text-white">
                           <button
                             type="button"
                             onClick={() => updateQuantity(item.id, -1)}
@@ -184,7 +184,7 @@ export default function CartDrawer({
                 ))
               ) : (
                 <div className="py-20 text-center flex flex-col items-center gap-3">
-                  <div className="w-14 h-14 rounded-2xl bg-[#202020] border border-white/10 flex items-center justify-center">
+                  <div className="w-14 h-14 rounded-2xl bg-[#23252C] border border-white/10 flex items-center justify-center">
                     <ShoppingBag className="w-7 h-7 text-[#8C8C8C]" />
                   </div>
                   <p className="text-sm font-bold text-white">سلة طلباتك فارغة حالياً</p>
@@ -196,17 +196,17 @@ export default function CartDrawer({
             </div>
 
             {/* Footer */}
-            <div className="px-6 pt-4 pb-6 bg-[#181818] border-t border-white/[0.08] mt-auto space-y-4">
+            <div className="px-6 pt-4 pb-6 bg-[#1B1C20] border-t border-white/[0.08] mt-auto space-y-4">
               {items.length > 0 && (
                 <>
                   {/* Delivery vs Pickup Switch */}
-                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#101010] border border-white/[0.08]">
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#111113] border border-white/[0.08]">
                     <button
                       type="button"
                       onClick={() => onOrderTypeChange('delivery')}
                       className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         orderType === 'delivery'
-                          ? 'bg-[#991B1B] text-white'
+                          ? 'bg-[#D92B2B] text-white'
                           : 'text-[#BDBDBD] hover:text-white'
                       }`}
                     >
@@ -218,7 +218,7 @@ export default function CartDrawer({
                       onClick={() => onOrderTypeChange('pickup')}
                       className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         orderType === 'pickup'
-                          ? 'bg-[#991B1B] text-white'
+                          ? 'bg-[#D92B2B] text-white'
                           : 'text-[#BDBDBD] hover:text-white'
                       }`}
                     >
@@ -257,7 +257,7 @@ export default function CartDrawer({
                 type="button"
                 onClick={onCheckout}
                 disabled={items.length === 0}
-                className="w-full h-12 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] disabled:bg-neutral-800 disabled:text-neutral-500 text-white font-bold text-sm transition-colors cursor-pointer shadow-lg shadow-red-950/40"
+                className="w-full h-12 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-500 text-white font-extrabold text-sm transition-colors cursor-pointer shadow-lg shadow-red-950/35"
               >
                 إتمام الطلب والدفع ({total.toFixed(0)} ج.م)
               </button>

@@ -13,9 +13,12 @@ import {
   where,
   getDocs,
   addDoc,
+  deleteDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import type { OrderRecord, OrderStatusHistoryEntry } from '../types';
+import type { OrderRecord, OrderStatusHistoryEntry, PaymentDetails } from '../types';
+import { ADMIN_EMAIL } from '../data/storeDefaults';
 import {
   encryptSensitiveObject,
   decryptSensitiveObject,
@@ -119,7 +122,7 @@ const DEFAULT_KITCHEN_INFO: KitchenInfo = {
   statusLabel: 'المطبخ يستقبل الطلبات الآن طازجة وسريعة',
   avgPrepMinutes: 15,
   deliveryMinutes: 30,
-  phone: '01284423494',
+  phone: '01097646318',
   address: 'ديروط - ميدان أبو جيل',
   branch: 'مطعم السلطان محمود السوري - ديروط',
 };
@@ -219,8 +222,10 @@ export async function syncOrderToFirestore(
           paymentMethod: order.paymentMethod,
           paymentStatus:
             order.paymentStatus ||
-            (order.paymentMethod.includes('فيزا') || order.paymentMethod.includes('محفظة')
-              ? 'paid'
+            (order.paymentDetails?.type === 'bank_transfer' ||
+            order.paymentMethod.includes('تحويل') ||
+            order.paymentMethod.includes('فيزا')
+              ? 'pending_verification'
               : 'cash_on_delivery'),
           createdAtIso: order.createdAt,
           formattedDate: order.formattedDate,
@@ -268,18 +273,30 @@ export async function syncOrderToFirestore(
       paymentMethod: order.paymentMethod,
       paymentStatus:
         order.paymentStatus ||
-        (order.paymentMethod.includes('فيزا') || order.paymentMethod.includes('محفظة')
-          ? 'paid'
+        (order.paymentDetails?.type === 'bank_transfer' ||
+        order.paymentMethod.includes('تحويل') ||
+        order.paymentMethod.includes('فيزا')
+          ? 'pending_verification'
           : 'cash_on_delivery'),
       paymentDetails: order.paymentDetails
         ? {
             type: order.paymentDetails.type,
             status: order.paymentDetails.status,
-            bankName: order.paymentDetails.bankName || null,
-            cardLast4: order.paymentDetails.cardLast4 || null,
+            transferMethodLabel: order.paymentDetails.transferMethodLabel || null,
+            transferReference: order.paymentDetails.transferReference || null,
+            proofImage:
+              order.paymentDetails.proofImage && order.paymentDetails.proofImage.length <= 200000
+                ? order.paymentDetails.proofImage
+                : null,
+            uploadedAt: order.paymentDetails.uploadedAt || null,
+            paidAt: order.paymentDetails.paidAt || null,
+            rejectionReason: order.paymentDetails.rejectionReason || null,
+            verifiedAt: order.paymentDetails.verifiedAt || null,
+            verifiedBy: order.paymentDetails.verifiedBy || null,
             transactionId: order.paymentDetails.transactionId || null,
           }
         : null,
+      paymentRejectionReason: order.paymentRejectionReason || order.paymentDetails?.rejectionReason || undefined,
       transactionId: order.paymentDetails?.transactionId || null,
       userEmail: maskEmail(order.userEmail),
       isEncrypted: Boolean(encryptedClientEnvelope || serverSealData?.serverEnvelope),
@@ -428,6 +445,88 @@ export async function updateOrderStatusInFirestore(
       }
     }
     console.warn('Could not update order status in Firestore:', error);
+    return false;
+  }
+}
+
+export async function updateOrderPaymentStatusInFirestore(
+  orderId: string,
+  paymentStatus: 'paid' | 'rejected' | 'pending_verification',
+  reason?: string,
+  fallbackOrder?: OrderRecord | null,
+  existingPaymentDetails?: PaymentDetails | null
+): Promise<boolean> {
+  if (!orderId) return false;
+  const orderRef = doc(db, 'orders', orderId);
+  const nowIso = new Date().toISOString();
+  const cleanReason = (reason || '').trim().slice(0, 300);
+
+  const nextPaymentDetails: PaymentDetails = {
+    ...(existingPaymentDetails || { type: 'bank_transfer', status: paymentStatus }),
+    type: existingPaymentDetails?.type || 'bank_transfer',
+    status: paymentStatus,
+    verifiedAt: nowIso,
+    verifiedBy: auth.currentUser?.email || ADMIN_EMAIL,
+    ...(paymentStatus === 'paid'
+      ? { paidAt: nowIso, rejectionReason: undefined }
+      : paymentStatus === 'rejected'
+      ? {
+          rejectionReason:
+            cleanReason || 'لم يتم التحقق من صحة إيصال التحويل، يرجى التواصل مع الإدارة.',
+        }
+      : { rejectionReason: undefined }),
+  };
+
+  // Sync with backend encrypted vault in parallel
+  (async () => {
+    try {
+      const authToken = getAdminBearerToken() || (await getOptionalFirebaseToken());
+      if (authToken) {
+        await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ paymentStatus, reason: cleanReason }),
+        });
+      }
+    } catch {}
+  })();
+
+  try {
+    await updateDoc(orderRef, {
+      paymentStatus,
+      paymentRejectionReason:
+        paymentStatus === 'rejected' ? nextPaymentDetails.rejectionReason || null : null,
+      paymentDetails: stripUndefined({
+        ...nextPaymentDetails,
+        proofImage:
+          nextPaymentDetails.proofImage && nextPaymentDetails.proofImage.length <= 200000
+            ? nextPaymentDetails.proofImage
+            : null,
+      }),
+      updatedAtServer: serverTimestamp(),
+      updatedAtIso: nowIso,
+    });
+    return true;
+  } catch (error) {
+    if (fallbackOrder) {
+      try {
+        await syncOrderToFirestore({
+          ...fallbackOrder,
+          id: orderId,
+          paymentStatus,
+          paymentRejectionReason: nextPaymentDetails.rejectionReason,
+          paymentDetails: nextPaymentDetails,
+        });
+        return true;
+      } catch (syncErr) {
+        console.warn('Could not fallback-sync payment status:', syncErr);
+      }
+    }
+    console.warn('Could not update payment status in Firestore:', error);
     return false;
   }
 }
@@ -642,7 +741,7 @@ export async function submitReviewToFirestore(review: CustomerReview): Promise<b
 
 export function subscribeToReviews(onUpdate: (reviews: CustomerReview[]) => void): () => void {
   try {
-    const q = query(collection(db, 'reviews'), orderBy('createdAtServer', 'desc'), limit(24));
+    const q = query(collection(db, 'reviews'), orderBy('createdAtServer', 'desc'), limit(80));
     return onSnapshot(
       q,
       (snapshot) => {
@@ -663,7 +762,7 @@ export function subscribeToReviews(onUpdate: (reviews: CustomerReview[]) => void
 
 export async function getRecentReviews(): Promise<CustomerReview[]> {
   try {
-    const q = query(collection(db, 'reviews'), orderBy('createdAtServer', 'desc'), limit(24));
+    const q = query(collection(db, 'reviews'), orderBy('createdAtServer', 'desc'), limit(80));
     const snapshot = await getDocs(q);
     const results: CustomerReview[] = [];
     snapshot.forEach((docSnap) => {
@@ -673,6 +772,43 @@ export async function getRecentReviews(): Promise<CustomerReview[]> {
   } catch (error) {
     console.warn('Error fetching reviews:', error);
     return [];
+  }
+}
+
+export async function deleteReviewFromFirestore(reviewId: string): Promise<boolean> {
+  if (!reviewId) return false;
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('ADMIN_REQUIRED');
+  }
+  try {
+    await deleteDoc(doc(db, 'reviews', reviewId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `reviews/${reviewId}`);
+  }
+}
+
+export async function purgeAllReviewsInFirestore(): Promise<{ deleted: number; ok: boolean }> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('ADMIN_REQUIRED');
+  }
+  try {
+    const snap = await getDocs(collection(db, 'reviews'));
+    if (snap.empty) return { deleted: 0, ok: true };
+    const docs = snap.docs;
+    let deleted = 0;
+    for (let i = 0; i < docs.length; i += 400) {
+      const chunk = docs.slice(i, i + 400);
+      const batch = writeBatch(db);
+      chunk.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      deleted += chunk.length;
+    }
+    return { deleted, ok: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'reviews');
   }
 }
 

@@ -75,6 +75,42 @@ export function updateStoredOrderStatus(orderId: string, status: OrderRecord['st
   }
 }
 
+export function updateStoredOrderPaymentStatus(
+  orderId: string,
+  paymentStatus: NonNullable<OrderRecord['paymentStatus']>,
+  rejectionReason?: string
+): void {
+  if (!orderId) return;
+  let changed = false;
+  inMemoryOrders = inMemoryOrders.map((o) => {
+    if (o.id === orderId) {
+      const prevReason = o.paymentRejectionReason || o.paymentDetails?.rejectionReason;
+      if (o.paymentStatus !== paymentStatus || prevReason !== rejectionReason) {
+        changed = true;
+        return {
+          ...o,
+          paymentStatus,
+          paymentRejectionReason:
+            paymentStatus === 'rejected' ? rejectionReason || prevReason : undefined,
+          paymentDetails: o.paymentDetails
+            ? {
+                ...o.paymentDetails,
+                status:
+                  paymentStatus === 'pending' ? 'pending_verification' : paymentStatus,
+                rejectionReason:
+                  paymentStatus === 'rejected' ? rejectionReason || prevReason : undefined,
+              }
+            : o.paymentDetails,
+        };
+      }
+    }
+    return o;
+  });
+  if (changed) {
+    emitOrdersUpdated();
+  }
+}
+
 export function clearOrderHistory(): void {
   inMemoryOrders = [];
   emitOrdersUpdated();

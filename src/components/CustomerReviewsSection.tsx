@@ -12,6 +12,7 @@ import {
 
 interface CustomerReviewsSectionProps {
   menuItems: MenuItem[];
+  sharedReviews?: CustomerReview[];
   currentUser: UserProfile | null;
   onRequireLogin: () => void;
 }
@@ -39,10 +40,11 @@ function formatReviewDate(iso?: string): string {
 
 export default function CustomerReviewsSection({
   menuItems,
+  sharedReviews,
   currentUser,
   onRequireLogin,
 }: CustomerReviewsSectionProps) {
-  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [localReviews, setLocalReviews] = useState<CustomerReview[]>([]);
   const [selectedDishId, setSelectedDishId] = useState<string>('general');
   const [rating, setRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
@@ -52,16 +54,17 @@ export default function CustomerReviewsSection({
   const [successMsg, setSuccessMsg] = useState<string>('');
 
   useEffect(() => {
+    if (sharedReviews !== undefined) return;
     let mounted = true;
     getRecentReviews().then((data) => {
       if (mounted && data.length > 0) {
-        setReviews(data);
+        setLocalReviews(data);
       }
     });
 
     const unsubscribe = subscribeToReviews((liveReviews) => {
       if (mounted) {
-        setReviews(liveReviews);
+        setLocalReviews(liveReviews);
       }
     });
 
@@ -69,7 +72,9 @@ export default function CustomerReviewsSection({
       mounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [sharedReviews]);
+
+  const reviews = sharedReviews ?? localReviews;
 
   const averageRating = useMemo(() => {
     if (reviews.length === 0) return '5.0';
@@ -136,7 +141,7 @@ export default function CustomerReviewsSection({
       viewport={{ once: true, amount: 'some' }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       id="customer-reviews"
-      className="w-full bg-[#141414] border-t border-white/[0.06] py-12"
+      className="w-full bg-[#16171B] border-t border-white/[0.06] py-12"
       dir="rtl"
     >
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
@@ -157,7 +162,7 @@ export default function CustomerReviewsSection({
             </p>
           </div>
 
-          <div className="flex items-center gap-3 bg-[#202020] border border-white/[0.08] rounded-2xl px-4 py-3 shrink-0">
+          <div className="flex items-center gap-3 bg-[#23252C] border border-white/[0.08] rounded-2xl px-4 py-3 shrink-0">
             <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">
               {averageRating}
             </div>
@@ -184,7 +189,7 @@ export default function CustomerReviewsSection({
         {/* Layout: Form + Reviews Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Add Review Card */}
-          <div className="lg:col-span-4 bg-[#202020] border border-white/[0.08] rounded-2xl p-5">
+          <div className="lg:col-span-4 bg-[#23252C] border border-white/[0.08] rounded-2xl p-5">
             <div className="flex items-center gap-2 mb-4 pb-3 border-b border-white/[0.08]">
               <MessageSquarePlus className="w-5 h-5 text-red-400" />
               <h3 className="text-sm sm:text-base font-bold text-white">أضف تقييمك الآن</h3>
@@ -213,7 +218,7 @@ export default function CustomerReviewsSection({
                   <select
                     value={selectedDishId}
                     onChange={(e) => setSelectedDishId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 focus:border-red-500 bg-[#141414] text-xs sm:text-sm font-medium text-white outline-none cursor-pointer"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 focus:border-[#D92B2B] bg-[#16171B] text-xs sm:text-sm font-medium text-white outline-none cursor-pointer"
                   >
                     <option value="general">تقييم عام للمطعم</option>
                     {menuItems.map((item) => (
@@ -231,7 +236,7 @@ export default function CustomerReviewsSection({
                       {RATING_LABELS[activeStars]}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 bg-[#141414] border border-white/10 rounded-xl px-3.5 py-2.5">
+                  <div className="flex items-center gap-1.5 bg-[#16171B] border border-white/10 rounded-xl px-3.5 py-2.5">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         key={star}
@@ -264,7 +269,7 @@ export default function CustomerReviewsSection({
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     placeholder="اكتب رأيك في الطعم وجودة التجهيز والتوصيل..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 focus:border-red-500 bg-[#141414] text-xs sm:text-sm text-white placeholder:text-[#737373] outline-none resize-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 focus:border-[#D92B2B] bg-[#16171B] text-xs sm:text-sm text-white placeholder:text-[#737373] outline-none resize-none"
                     required
                   />
                 </div>
@@ -279,7 +284,7 @@ export default function CustomerReviewsSection({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3 px-4 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full py-3 px-4 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {isSubmitting ? 'جاري نشر التقييم...' : 'نشر التقييم'}
                 </button>
@@ -292,7 +297,7 @@ export default function CustomerReviewsSection({
                 <button
                   type="button"
                   onClick={onRequireLogin}
-                  className="w-full py-3 px-4 rounded-xl bg-[#991B1B] hover:bg-[#B91C1C] text-white font-bold text-xs cursor-pointer transition-colors"
+                  className="w-full py-3 px-4 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs cursor-pointer transition-colors"
                 >
                   تسجيل الدخول لإضافة تقييم
                 </button>
@@ -303,7 +308,7 @@ export default function CustomerReviewsSection({
           {/* Existing Reviews Grid */}
           <div className="lg:col-span-8">
             {reviews.length === 0 ? (
-              <div className="bg-[#1B1B1B] border border-white/[0.08] rounded-2xl p-10 text-center space-y-2">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-10 text-center space-y-2">
                 <Utensils className="w-8 h-8 text-neutral-600 mx-auto" />
                 <h3 className="text-sm font-bold text-white">لا توجد تقييمات منشورة بعد</h3>
                 <p className="text-xs text-[#BDBDBD]">
@@ -312,7 +317,7 @@ export default function CustomerReviewsSection({
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {reviews.map((rev, idx) => (
+                {reviews.slice(0, 12).map((rev, idx) => (
                   <motion.article
                     key={rev.id || idx}
                     initial={{ opacity: 0, y: 14 }}
@@ -324,12 +329,12 @@ export default function CustomerReviewsSection({
                       delay: Math.min(idx, 6) * 0.05,
                       ease: [0.16, 1, 0.3, 1],
                     }}
-                    className="bg-[#202020] hover:bg-[#252525] border border-white/[0.08] hover:border-white/15 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-colors"
+                    className="bg-[#23252C] hover:bg-[#2A2D36] border border-white/[0.08] hover:border-red-500/30 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-colors"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-full bg-[#991B1B] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                          <div className="w-9 h-9 rounded-full bg-[#D92B2B] text-white flex items-center justify-center font-extrabold text-xs shrink-0">
                             {(rev.customerName || 'ع').charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
@@ -357,7 +362,7 @@ export default function CustomerReviewsSection({
                       </div>
 
                       {rev.dishName && (
-                        <div className="mt-2.5 text-[11px] font-semibold text-red-300 bg-red-950/50 border border-red-500/30 rounded-lg px-2.5 py-1 inline-block">
+                        <div className="mt-2.5 text-[11px] font-semibold text-red-300 bg-[#241315] border border-red-500/30 rounded-lg px-2.5 py-1 inline-block">
                           {rev.dishName}
                         </div>
                       )}

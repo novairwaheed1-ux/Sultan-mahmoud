@@ -31,7 +31,7 @@ export default function SpecialOffersSection({
       viewport={{ once: true, amount: 'some' }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
       id="offers-section"
-      className="w-full bg-[#141414] border-y border-white/[0.06] py-10"
+      className="w-full bg-[#16171B] border-y border-white/[0.06] py-10"
       dir="rtl"
     >
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
@@ -72,10 +72,10 @@ export default function SpecialOffersSection({
                   delay: Math.min(idx, 6) * 0.06,
                   ease: [0.16, 1, 0.3, 1],
                 }}
-                className="bg-[#202020] border border-red-900/40 hover:border-red-500/50 rounded-2xl overflow-hidden flex flex-col justify-between relative shadow-lg group transition-colors"
+                className="bg-[#23252C] border border-[#D92B2B]/30 hover:border-red-400/60 rounded-2xl overflow-hidden flex flex-col justify-between relative shadow-lg group transition-colors"
               >
                 {offer.bannerImage && (
-                  <div className="relative w-full aspect-[16/9] bg-[#161616] overflow-hidden">
+                  <div className="relative w-full aspect-[16/9] bg-[#16171B] overflow-hidden">
                     <img
                       src={offer.bannerImage}
                       alt={offer.title}
@@ -88,10 +88,10 @@ export default function SpecialOffersSection({
                       className="absolute inset-0 pointer-events-none"
                       style={{
                         background:
-                          'linear-gradient(180deg, rgba(16,16,16,0.12) 0%, rgba(32,32,32,0.88) 100%)',
+                          'linear-gradient(180deg, rgba(17,17,19,0.12) 0%, rgba(35,37,44,0.88) 100%)',
                       }}
                     />
-                    <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#991B1B] text-white text-xs font-bold shadow-md tabular-nums">
+                    <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D92B2B] text-white text-xs font-extrabold shadow-md tabular-nums">
                       <Tag className="w-3.5 h-3.5" />
                       <span>خصم {offer.discountPercent}%</span>
                     </span>
@@ -102,7 +102,7 @@ export default function SpecialOffersSection({
                   <div className="space-y-2.5">
                     {!offer.bannerImage && (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#991B1B] text-white text-xs font-bold tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D92B2B] text-white text-xs font-extrabold tabular-nums">
                           <Tag className="w-3.5 h-3.5" />
                           <span>خصم {offer.discountPercent}%</span>
                         </span>
@@ -137,7 +137,7 @@ export default function SpecialOffersSection({
                     type="button"
                     whileTap={{ scale: 0.97 }}
                     onClick={() => onApplyOfferCategory(offer.categoryId || fallbackCategoryId)}
-                    className="w-full h-10 rounded-xl bg-[#161616] hover:bg-[#991B1B] border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full h-10 rounded-xl bg-[#16171B] hover:bg-[#D92B2B] text-white border border-white/10 hover:border-[#D92B2B] text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>عرض الأصناف المشمولة</span>
                     <ArrowLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-1" />

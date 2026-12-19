@@ -129,7 +129,7 @@ service cloud.firestore {
           'customerName', 'phone', 'address', 'floorApartment', 'notes',
           'items', 'itemsCount', 'subtotal', 'discountTotal', 'appliedOfferTitle',
           'deliveryFee', 'grandTotal', 'status', 'statusHistory',
-          'paymentMethod', 'paymentStatus', 'paymentDetails', 'transactionId',
+          'paymentMethod', 'paymentStatus', 'paymentRejectionReason', 'paymentDetails', 'transactionId',
           'userEmail', 'isEncrypted', 'encryptionAlg', 'encryptedClientEnvelope',
           'serverSealedEnvelope', 'integrityHash', 'createdAtIso', 'formattedDate',
           'createdAtServer', 'clientTimestamp', 'branch', 'updatedAtIso', 'updatedAtServer'
@@ -142,6 +142,8 @@ service cloud.firestore {
         && data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 1000000
         && data.status in ['received', 'preparing', 'on_the_way', 'delivered', 'cancelled']
         && (!('orderType' in data) || data.orderType in ['delivery', 'pickup'])
+        && (!('paymentStatus' in data) || data.paymentStatus in ['paid', 'pending_verification', 'pending', 'cash_on_delivery', 'rejected'])
+        && (!('paymentRejectionReason' in data) || data.paymentRejectionReason == null || (data.paymentRejectionReason is string && data.paymentRejectionReason.size() <= 350))
         && (!('userId' in data) || data.userId == null || (data.userId is string && data.userId.size() <= 128))
         && (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 20));
     }

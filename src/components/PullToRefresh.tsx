@@ -146,14 +146,14 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
             className="absolute top-0 left-0 right-0 z-40 flex items-center justify-center pointer-events-none"
             dir="rtl"
           >
-            <div className={`px-4 py-2 rounded-full shadow-[0_8px_24px_rgba(11,25,44,0.18)] border flex items-center gap-2.5 transition-colors duration-200 backdrop-blur-md ${
+            <div className={`px-4 py-2 rounded-full shadow-[0_8px_24px_rgba(0,0,0,0.45)] border flex items-center gap-2.5 transition-colors duration-200 backdrop-blur-md ${
               isSuccess 
                 ? 'bg-emerald-600 text-white border-emerald-500'
                 : isRefreshing 
-                ? 'bg-[#0B192C] text-white border-slate-700/60'
+                ? 'bg-[#16171B] text-white border-white/15'
                 : isReadyToTrigger
-                ? 'bg-[#1E3E62] text-amber-300 border-amber-400/40 scale-105'
-                : 'bg-white/95 text-[#0B192C] border-slate-200'
+                ? 'bg-[#241315] text-red-300 border-red-500/40 scale-105'
+                : 'bg-[#1B1C20]/95 text-white border-white/15'
             }`}>
               {isSuccess ? (
                 <>
@@ -162,7 +162,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
                 </>
               ) : isRefreshing ? (
                 <>
-                  <RefreshCw className="w-4 h-4 text-amber-400 animate-spin shrink-0" />
+                  <RefreshCw className="w-4 h-4 text-red-400 animate-spin shrink-0" />
                   <span className="text-xs font-black tracking-tight">جاري المزامنة مع Firebase...</span>
                 </>
               ) : (
@@ -171,7 +171,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
                     className="w-4 h-4 shrink-0 transition-transform duration-150"
                     style={{ transform: `rotate(${progressRatio * 180}deg)` }}
                   >
-                    <RefreshCw className={`w-4 h-4 ${isReadyToTrigger ? 'text-amber-400' : 'text-slate-500'}`} />
+                    <RefreshCw className={`w-4 h-4 ${isReadyToTrigger ? 'text-red-400' : 'text-[#BDBDBD]'}`} />
                   </div>
                   <span className="text-xs font-black tracking-tight">
                     {isReadyToTrigger ? 'اترك لتحديث المنيو فورياً ✨' : 'اسحب لأسفل للتحديث...'}
