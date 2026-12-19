@@ -2,7 +2,7 @@
 
 @theme {
   --font-sans: 'IBM Plex Sans Arabic', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'El Messiri', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --font-display: 'Cairo', 'IBM Plex Sans Arabic', system-ui, sans-serif;
   --color-bg-primary: #111113;
   --color-bg-secondary: #16171B;
   --color-bg-card: #23252C;

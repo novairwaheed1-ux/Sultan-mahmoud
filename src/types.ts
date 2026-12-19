@@ -126,9 +126,20 @@ export interface PaymentDetails {
   verifiedBy?: string;
 }
 
+export interface OrderLocation {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  formattedAddress?: string;
+  googleMapsUrl: string;
+  source?: 'gps' | 'map_pin' | 'manual';
+  capturedAt?: string;
+}
+
 export interface OrderRecord {
   id: string;
   orderNumber: number;
+  deliveryCode?: string;
   createdAt: string;
   formattedDate: string;
   orderType?: OrderType;
@@ -146,6 +157,7 @@ export interface OrderRecord {
   address: string;
   floorApartment?: string;
   notes?: string;
+  location?: OrderLocation | null;
   paymentMethod: string;
   paymentStatus?: 'paid' | 'pending_verification' | 'pending' | 'cash_on_delivery' | 'rejected';
   paymentRejectionReason?: string;

@@ -11,11 +11,19 @@ import type {
   Category,
   MenuItem,
   Offer,
+  OrderLocation,
   OrderType,
   SiteSettings,
 } from './types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, X, RotateCcw, ShoppingBag, Store, SlidersHorizontal, Tag } from 'lucide-react';
+import {
+  AlertTriangle,
+  LocateFixed,
+  MapPin,
+  ShoppingCart,
+  Store,
+  UtensilsCrossed,
+} from 'lucide-react';
 import Header from './components/Header';
 import HeroSection from './components/HeroSection';
 import CategoryStrip from './components/CategoryStrip';
@@ -32,6 +40,12 @@ import OrderModal from './components/OrderModal';
 import PullToRefresh from './components/PullToRefresh';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { AdminDashboard } from './components/AdminDashboard';
+import DeliveryPortal from './components/DeliveryPortal';
+import {
+  createOrderLocationPayload,
+  requestBrowserGeolocation,
+  reverseGeocodeCoords,
+} from './utils/geolocation';
 import { auth, onAuthStateChanged, fbSignOut } from './lib/firebase';
 import {
   type CustomerReview,
@@ -63,7 +77,6 @@ import {
   getEffectiveItemPricing,
   resolveBasePriceForSelection,
 } from './utils/pricing';
-import { getArabicSearchScore } from './utils/arabicSearch';
 
 interface CompactCartEntry {
   menuItemId: string;
@@ -81,13 +94,7 @@ export default function App() {
   const [offers, setOffers] = useState<Offer[]>(DEFAULT_OFFERS);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
 
-  const [activeCategory, setActiveCategory] = useState(
-    () => DEFAULT_CATEGORIES.find((c) => c.id !== 'all' && c.visible !== false)?.id || 'grilled-chicken'
-  );
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'rating'>('default');
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [onlyOffers, setOnlyOffers] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
 
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
@@ -113,25 +120,33 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
-  // SPA Route /admin support
+  // SPA Route /admin & /delivery support
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.location.pathname.startsWith('/admin') : false
   );
+  const [isDeliveryRoute, setIsDeliveryRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.location.pathname.startsWith('/delivery') : false
+  );
   const [isAdminVerified, setIsAdminVerified] = useState<boolean>(() => isAdminLoggedIn());
   const [isAdminAuthOpen, setIsAdminAuthOpen] = useState(false);
+
+  // Real GPS geolocation state (requested automatically on initial site load)
+  const [userLocation, setUserLocation] = useState<OrderLocation | null>(null);
+  const [geoStatus, setGeoStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied'>('idle');
+  const [geoNotice, setGeoNotice] = useState<string | null>(null);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [orderModalStep, setOrderModalStep] = useState<'checkout' | 'tracking'>('checkout');
   const [hasActiveOrder, setHasActiveOrder] = useState(false);
 
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const navigateToPath = useCallback((path: '/' | '/admin') => {
+  const navigateToPath = useCallback((path: '/' | '/admin' | '/delivery') => {
     if (typeof window !== 'undefined') {
       if (window.location.pathname !== path) {
         window.history.pushState({}, '', path);
       }
       setIsAdminRoute(path === '/admin');
+      setIsDeliveryRoute(path === '/delivery');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, []);
@@ -139,10 +154,54 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setIsAdminRoute(window.location.pathname.startsWith('/admin'));
+      setIsDeliveryRoute(window.location.pathname.startsWith('/delivery'));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  // Google Maps Case A Quota Exceeded global listener
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  const refreshUserLocation = useCallback(async () => {
+    setGeoStatus('requesting');
+    setGeoNotice(null);
+    const geoRes = await requestBrowserGeolocation(10000);
+    if (geoRes.ok && typeof geoRes.lat === 'number' && typeof geoRes.lng === 'number') {
+      const baseLoc = createOrderLocationPayload(geoRes.lat, geoRes.lng, 'gps', geoRes.accuracy);
+      setUserLocation(baseLoc);
+      setGeoStatus('granted');
+      const rev = await reverseGeocodeCoords(geoRes.lat, geoRes.lng);
+      setUserLocation(
+        createOrderLocationPayload(
+          geoRes.lat,
+          geoRes.lng,
+          'gps',
+          geoRes.accuracy,
+          rev.formattedAddress
+        )
+      );
+    } else {
+      setGeoStatus('denied');
+      setGeoNotice(
+        geoRes.errorMessage ||
+          'يرجى السماح بالوصول إلى موقعك الجغرافي لتسهيل التوصيل بدقة.'
+      );
+    }
+  }, []);
+
+  // Immediately prompt user for real browser GPS permission on initial page load
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname.startsWith('/delivery') || window.location.pathname.startsWith('/admin')) {
+      return;
+    }
+    void refreshUserLocation();
+  }, [refreshUserLocation]);
 
   // Auth listener + Admin auto-verification for verified ADMIN_EMAIL
   useEffect(() => {
@@ -165,12 +224,10 @@ export default function App() {
         setCurrentUser(profile);
 
         if (user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+          setIsAdminVerified(true);
           user
             .getIdToken()
             .then((idToken) => verifyAdminWithGoogleToken(idToken))
-            .then((res) => {
-              if (res.ok) setIsAdminVerified(true);
-            })
             .catch(() => {});
         }
 
@@ -299,6 +356,15 @@ export default function App() {
         try {
           const parsed = JSON.parse((evt as MessageEvent).data);
           applyCatalogPayload(parsed);
+        } catch {}
+      });
+      eventSource.addEventListener('stream_mode', (evt) => {
+        try {
+          const parsed = JSON.parse((evt as MessageEvent).data);
+          if (parsed?.mode === 'oneshot') {
+            eventSource?.close();
+            eventSource = null;
+          }
         } catch {}
       });
     } catch {}
@@ -436,13 +502,14 @@ export default function App() {
     [visibleOrderedCategories]
   );
 
-  // Keep activeCategory locked to an existing visible category (never 'all')
+  // Reset activeCategory to null (Full Menu) if a selected category disappears
   useEffect(() => {
     if (
+      activeCategory &&
       visibleOrderedCategories.length > 0 &&
       !visibleOrderedCategories.some((c) => c.id === activeCategory)
     ) {
-      setActiveCategory(visibleOrderedCategories[0].id);
+      setActiveCategory(null);
     }
   }, [visibleOrderedCategories, activeCategory]);
 
@@ -466,73 +533,22 @@ export default function App() {
 
   const filteredItems = useMemo(() => {
     const visibleCatSet = new Set(categoryOrderIds);
-    const catMap = new Map<string, Category>();
-    categories.forEach((c) => catMap.set(c.id, c));
+    const catRank = new Map<string, number>();
+    categoryOrderIds.forEach((id, idx) => catRank.set(id, idx));
 
     let items = menuItems.filter((item) => visibleCatSet.has(item.category));
-    const q = searchQuery.trim();
-    const scoreMap = new Map<string, number>();
-
-    if (q) {
-      items = items.filter((item) => {
-        const catObj = catMap.get(item.category);
-        const catText = catObj ? catObj.name : item.category;
-        const sizeNames = (item.sizes || []).map((s) => s.name).join(' ');
-        const score = getArabicSearchScore(
-          q,
-          item.name,
-          `${item.description || ''} ${sizeNames}`,
-          catText
-        );
-        if (score > 0) {
-          scoreMap.set(item.id, score);
-          return true;
-        }
-        return false;
-      });
-    } else {
+    if (activeCategory) {
       items = items.filter((item) => item.category === activeCategory);
     }
 
-    if (onlyAvailable) {
-      items = items.filter((item) => item.available !== false);
-    }
-
-    if (onlyOffers) {
-      items = items.filter((item) => {
-        const pricing = getEffectiveItemPricing(item, item.defaultPrice, categories, offers);
-        return pricing.discountPercent > 0;
-      });
-    }
-
-    const sorted = [...items];
-    if (sortBy === 'price-asc') {
-      sorted.sort((a, b) => a.defaultPrice - b.defaultPrice);
-    } else if (sortBy === 'price-desc') {
-      sorted.sort((a, b) => b.defaultPrice - a.defaultPrice);
-    } else if (sortBy === 'rating') {
-      sorted.sort((a, b) => b.rating - a.rating);
-    } else if (q) {
-      sorted.sort((a, b) => {
-        const diff = (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0);
-        return diff !== 0 ? diff : b.rating - a.rating;
-      });
-    } else {
-      sorted.sort((a, b) => b.rating - a.rating);
-    }
-
-    return sorted;
-  }, [
-    menuItems,
-    activeCategory,
-    onlyAvailable,
-    onlyOffers,
-    searchQuery,
-    sortBy,
-    categories,
-    offers,
-    categoryOrderIds,
-  ]);
+    return [...items].sort((a, b) => {
+      if (!activeCategory) {
+        const diff = (catRank.get(a.category) ?? 99) - (catRank.get(b.category) ?? 99);
+        if (diff !== 0) return diff;
+      }
+      return (b.rating || 0) - (a.rating || 0);
+    });
+  }, [menuItems, activeCategory, categoryOrderIds]);
 
   const [selectedItemCoords, setSelectedItemCoords] = useState<{
     x: number;
@@ -673,10 +689,6 @@ export default function App() {
     [menuItems]
   );
 
-  const handleSearchChange = (value: string) => {
-    setSearchQuery(value);
-  };
-
   const scrollToSection = useCallback((sectionId: string) => {
     const el =
       document.getElementById(sectionId) ||
@@ -703,25 +715,75 @@ export default function App() {
   const cartSubtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
 
   // ==========================
+  // DEDICATED /delivery SPA ROUTE
+  // ==========================
+  if (isDeliveryRoute) {
+    return (
+      <>
+        {mapsQuotaExceeded && (
+          <div
+            dir="rtl"
+            className="sticky top-0 z-[350] bg-amber-950/95 border-b border-amber-500/50 px-4 py-2 text-center text-xs font-bold text-amber-100 flex flex-wrap items-center justify-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              تم بلوغ الحد اليومي لخدمة خرائط Google؛ يمكنك استخدام الإحداثيات وروابط التوجيه الخارجية مباشرة.
+            </span>
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-amber-300 hover:text-white"
+            >
+              تفاصيل الحصة اليومية
+            </a>
+          </div>
+        )}
+        <DeliveryPortal onBackHome={() => navigateToPath('/')} />
+      </>
+    );
+  }
+
+  // ==========================
   // DEDICATED /admin SPA ROUTE
   // ==========================
   if (isAdminRoute) {
     if (isAdminVerified) {
       return (
-        <AdminDashboard
-          embeddedMode
-          isOpen
-          menuItems={menuItems}
-          categories={categories}
-          offers={offers}
-          settings={siteSettings}
-          onClose={() => navigateToPath('/')}
-          onRefreshMenu={() => {
-            fetchMenuItems().then((items) => {
-              if (items && items.length > 0) setMenuItems(items);
-            });
-          }}
-        />
+        <>
+          {mapsQuotaExceeded && (
+            <div
+              dir="rtl"
+              className="sticky top-0 z-[350] bg-amber-950/95 border-b border-amber-500/50 px-4 py-2 text-center text-xs font-bold text-amber-100 flex flex-wrap items-center justify-center gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>تم بلوغ الحد اليومي لخدمة خرائط Google؛ يتم عرض الإحداثيات وروابط التوجيه المباشرة.</span>
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-amber-300 hover:text-white"
+              >
+                تفاصيل الحصة اليومية
+              </a>
+            </div>
+          )}
+          <AdminDashboard
+            embeddedMode
+            isOpen
+            menuItems={menuItems}
+            categories={categories}
+            offers={offers}
+            settings={siteSettings}
+            onClose={() => navigateToPath('/')}
+            onNavigateDelivery={() => navigateToPath('/delivery')}
+            onRefreshMenu={() => {
+              fetchMenuItems().then((items) => {
+                if (items && items.length > 0) setMenuItems(items);
+              });
+            }}
+          />
+        </>
       );
     }
 
@@ -735,14 +797,32 @@ export default function App() {
     );
   }
 
-  const activeCategoryObj =
-    visibleOrderedCategories.find((c) => c.id === activeCategory) || visibleOrderedCategories[0];
+  const activeCategoryObj = activeCategory
+    ? visibleOrderedCategories.find((c) => c.id === activeCategory) || null
+    : null;
 
   return (
     <div
       className="min-h-screen bg-[#111113] text-white flex flex-col selection:bg-[#D92B2B] selection:text-white relative overflow-x-hidden font-sans"
       dir="rtl"
     >
+      {/* Google Maps API Quota Banner (Case A Defense) */}
+      {mapsQuotaExceeded && (
+        <div className="sticky top-0 z-[350] bg-amber-950/95 border-b border-amber-500/50 px-4 py-2 text-center text-xs font-bold text-amber-100 flex flex-wrap items-center justify-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>
+            تم الوصول للحد اليومي المجاني لخرائط Google؛ لا يزال بإمكانك استخدام GPS وتحديد موقعك والإحداثيات بدون أي انقطاع.
+          </span>
+          <a
+            href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline text-amber-300 hover:text-white"
+          >
+            التفاصيل
+          </a>
+        </div>
+      )}
       {/* 1. HEADER / NAVIGATION */}
       <Header
         cartCount={cartItemCount}
@@ -751,10 +831,6 @@ export default function App() {
         isCartVibrating={isCartVibrating}
         currentUser={currentUser}
         onOpenMenuSection={() => scrollToSection('categories-section')}
-        onOpenSearch={() => {
-          scrollToSection('products-section');
-          setTimeout(() => searchInputRef.current?.focus(), 350);
-        }}
         onOpenFavorites={() => scrollToSection('favorites-pickup-section')}
         onOpenCart={() => {
           setIsCartVibrating(false);
@@ -769,29 +845,52 @@ export default function App() {
         onScrollToSection={scrollToSection}
       />
 
-      {/* 2. HERO SECTION */}
+      {/* 2. HERO SECTION (Strictly 3 Offer Banners) */}
       <HeroSection
-        settings={siteSettings}
-        offers={offers}
-        categories={categories}
         onOrderNow={() => scrollToSection('products-section')}
         onExploreMenu={() => scrollToSection('categories-section')}
-        onSelectOfferAction={(categoryId, onlyOffersFlag) => {
-          setSearchQuery('');
-          if (categoryId && categoryId !== 'all') {
-            setOnlyOffers(Boolean(onlyOffersFlag));
-            setActiveCategory(categoryId);
-          } else {
-            const firstOfferedCat =
-              visibleOrderedCategories.find((c) => Number(c.discountPercent || 0) > 0)?.id ||
-              visibleOrderedCategories[0]?.id ||
-              'shawarma-sandwiches';
-            setActiveCategory(firstOfferedCat);
-            setOnlyOffers(Boolean(onlyOffersFlag));
-          }
+        onSelectOfferAction={(categoryId) => {
+          setActiveCategory(categoryId && categoryId !== 'all' ? categoryId : null);
           scrollToSection('products-section');
         }}
       />
+
+      {/* Real GPS Geolocation Strip */}
+      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-4">
+        <div className="bg-[#16171B] border border-white/[0.08] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                userLocation
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
+                  : 'bg-[#D92B2B]/15 border-red-500/35 text-red-400'
+              }`}
+            >
+              <MapPin className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-white block truncate">
+                {geoStatus === 'requesting'
+                  ? 'جاري تحديد موقعك الجغرافي الحقيقي للتوصيل السريع...'
+                  : userLocation?.formattedAddress
+                  ? `موقع التوصيل الحالي: ${userLocation.formattedAddress}`
+                  : userLocation
+                  ? `تم تحديد موقعك (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)})`
+                  : geoNotice || 'اسمح بتحديد موقعك الجغرافي لتوصيل أسرع وأدق'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void refreshUserLocation()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#23252C] hover:bg-[#D92B2B] border border-white/10 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+          >
+            <LocateFixed className="w-3.5 h-3.5" />
+            <span>{userLocation ? 'تحديث موقعي GPS' : 'تفعيل تحديد الموقع الآن'}</span>
+          </button>
+        </div>
+      </div>
 
       {/* 3. MAIN FOOD CATEGORIES */}
       <CategoryStrip
@@ -804,39 +903,19 @@ export default function App() {
         }}
       />
 
-      {/* 4. FAVORITES & PICKUP */}
-      <FavoritesAndPickupSection
-        favoriteItems={favoriteItems}
-        categories={categories}
-        offers={offers}
-        settings={siteSettings}
-        onToggleFavorite={handleToggleFavorite}
-        onSelectDish={(dish) => handleItemClick(dish)}
-        onQuickAddFavorite={handleQuickAddFavorite}
-        onStartPickupOrder={() => {
-          setOrderType('pickup');
-          if (cartItems.length > 0) {
-            setOrderModalStep('checkout');
-            setIsOrderModalOpen(true);
-          } else {
-            scrollToSection('products-section');
-          }
-        }}
-      />
-
-      {/* 5. SELECTED CATEGORY PRODUCTS + SEARCH & FILTERS */}
+      {/* 4. FULL MENU / SELECTED CATEGORY WITH RED DIVIDER LINE BESIDE TITLE */}
       <section
         id="products-section"
-        className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-10 flex-grow"
+        className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 flex-grow"
       >
-        {/* Active Pickup Mode Banner (when chosen from Pickup section) */}
+        {/* Active Pickup Mode Banner */}
         <AnimatePresence>
           {orderType === 'pickup' && (
             <motion.div
-              initial={{ opacity: 0, y: -10, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
               className="mb-5 bg-[#1B1C20] border border-[#D92B2B]/40 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5">
@@ -861,137 +940,47 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Section Title & Search / Filter Toolbar */}
-        <div className="bg-[#16171B] border border-white/[0.08] rounded-2xl p-4 sm:p-5 mb-7 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <span className="text-xs font-semibold text-red-400">
-                {searchQuery.trim() ? 'نتائج البحث في الأقسام' : 'أصناف القسم المختار'}
-              </span>
-              <h2
-                className="text-xl sm:text-2xl font-bold text-white mt-0.5"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                {searchQuery.trim()
-                  ? `نتائج البحث: "${searchQuery.trim()}"`
-                  : activeCategoryObj?.name || 'أصناف القسم'}
-              </h2>
-              {!searchQuery.trim() && activeCategoryObj?.subtitle && (
-                <p className="text-xs text-[#BDBDBD] mt-1">{activeCategoryObj.subtitle}</p>
-              )}
-            </div>
-
-            {/* Search Input */}
-            <div className="relative w-full md:w-96">
-              <div className="relative flex items-center bg-[#111113] border border-white/[0.1] focus-within:border-[#D92B2B] rounded-xl px-3.5 py-2.5 transition-colors">
-                <Search className="w-4 h-4 text-[#8E8E8E] shrink-0 ml-2.5" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="ابحث عن وجبتك (فرخة، شاورما، بروستد، كريب...)"
-                  className="w-full bg-transparent text-white placeholder-[#707070] text-xs sm:text-sm font-medium focus:outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="مسح البحث"
-                    className="w-6 h-6 rounded-full bg-[#23252C] hover:bg-[#32343D] flex items-center justify-center text-[#BDBDBD] shrink-0 mr-1 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
+        {/* Horizontal Red Divider Line + Title ("المنيو بالكامل" or Active Category) */}
+        <div className="flex items-center gap-3.5 sm:gap-5 mb-6 sm:mb-7">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <h2
+              className="text-xl sm:text-2xl font-bold text-white whitespace-nowrap"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {activeCategoryObj ? activeCategoryObj.name : 'المنيو بالكامل'}
+            </h2>
+            <span className="text-xs font-bold text-[#BDBDBD] tabular-nums">
+              ({filteredItems.length} صنف)
+            </span>
           </div>
 
-          {/* Sort & Filter Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setOnlyAvailable((v) => !v)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                  onlyAvailable
-                    ? 'bg-[#D92B2B] border-red-400 text-white'
-                    : 'bg-[#23252C] border-white/[0.08] text-[#BDBDBD] hover:text-white'
-                }`}
-              >
-                المتاح فقط
-              </button>
+          <div aria-hidden="true" className="h-[2px] flex-1 bg-[#D92B2B] rounded-full" />
 
-              <button
-                type="button"
-                onClick={() => setOnlyOffers((v) => !v)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
-                  onlyOffers
-                    ? 'bg-[#D92B2B] border-red-400 text-white'
-                    : 'bg-[#23252C] border-white/[0.08] text-[#BDBDBD] hover:text-white'
-                }`}
-              >
-                <Tag className="w-3.5 h-3.5" />
-                <span>العروض فقط</span>
-              </button>
-
-              {(searchQuery || onlyAvailable || onlyOffers || sortBy !== 'default') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setOnlyAvailable(false);
-                    setOnlyOffers(false);
-                    setSortBy('default');
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#23252C] hover:bg-[#2F313B] text-red-400 flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>إعادة ضبط الفلاتر</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 text-xs">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#8E8E8E]" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                aria-label="ترتيب المنتجات"
-                className="bg-[#111113] border border-white/[0.1] rounded-lg px-3 py-1.5 text-xs text-white outline-none cursor-pointer"
-              >
-                <option value="default">الترتيب الافتراضي</option>
-                <option value="rating">الأعلى تقييماً</option>
-                <option value="price-asc">السعر: من الأقل للأعلى</option>
-                <option value="price-desc">السعر: من الأعلى للأقل</option>
-              </select>
-            </div>
-          </div>
+          {activeCategoryObj && (
+            <button
+              type="button"
+              onClick={() => setActiveCategory(null)}
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-[#23252C] hover:bg-[#D92B2B] border border-white/10 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              عرض المنيو بالكامل
+            </button>
+          )}
         </div>
 
-        {/* Empty Search State or Selected Category Product Grid */}
         {filteredItems.length === 0 ? (
           <div className="w-full bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-10 text-center my-4 flex flex-col items-center">
             <div className="w-14 h-14 rounded-full bg-[#23252C] flex items-center justify-center text-red-400 mb-3">
-              <Search className="w-6 h-6" />
+              <UtensilsCrossed className="w-6 h-6" />
             </div>
             <h3 className="text-base font-bold text-white mb-1">
-              لا توجد أصناف مطابقة للبحث أو التصفية
+              لا توجد أصناف في هذا القسم حالياً
             </h3>
-            <p className="text-xs text-[#BDBDBD] max-w-sm mb-4 leading-relaxed">
-              جرب البحث بكلمة أخرى أو أعد ضبط الفلاتر لعرض وجبات القسم المختار.
-            </p>
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setOnlyAvailable(false);
-                setOnlyOffers(false);
-                setSortBy('default');
-              }}
-              className="px-5 py-2.5 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold transition-colors cursor-pointer"
+              onClick={() => setActiveCategory(null)}
+              className="mt-3 px-5 py-2.5 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold transition-colors cursor-pointer"
             >
-              عرض أصناف القسم
+              عرض المنيو بالكامل
             </button>
           </div>
         ) : (
@@ -1002,7 +991,7 @@ export default function App() {
               offers={offers}
               favoriteIds={favoriteIdsSet}
               onToggleFavorite={handleToggleFavorite}
-              categoryKey={searchQuery.trim() ? 'search' : activeCategory}
+              categoryKey={activeCategory || 'full-menu'}
               spinningItemId={spinningItemId}
               onItemClick={handleItemClick}
               onAddToCart={handleAddToCart}
@@ -1011,17 +1000,32 @@ export default function App() {
         )}
       </section>
 
+      {/* 5. FAVORITES & PICKUP */}
+      <FavoritesAndPickupSection
+        favoriteItems={favoriteItems}
+        categories={categories}
+        offers={offers}
+        settings={siteSettings}
+        onToggleFavorite={handleToggleFavorite}
+        onSelectDish={(dish) => handleItemClick(dish)}
+        onQuickAddFavorite={handleQuickAddFavorite}
+        onStartPickupOrder={() => {
+          setOrderType('pickup');
+          if (cartItems.length > 0) {
+            setOrderModalStep('checkout');
+            setIsOrderModalOpen(true);
+          } else {
+            scrollToSection('products-section');
+          }
+        }}
+      />
+
       {/* 6. SPECIAL OFFERS (Admin-created valid offers only) */}
       <SpecialOffersSection
         offers={offers}
         categories={categories}
         onApplyOfferCategory={(catId) => {
-          const targetCat =
-            catId && catId !== 'all'
-              ? catId
-              : visibleOrderedCategories[0]?.id || 'grilled-chicken';
-          setSearchQuery('');
-          setActiveCategory(targetCat);
+          setActiveCategory(catId && catId !== 'all' ? catId : null);
           scrollToSection('products-section');
         }}
       />
@@ -1038,34 +1042,37 @@ export default function App() {
       />
 
       {/* 9. CONTACT US & FOOTER */}
-      <ContactFooterSection settings={siteSettings} onScrollToSection={scrollToSection} />
+      <ContactFooterSection
+        settings={siteSettings}
+        onScrollToSection={scrollToSection}
+        onNavigateDelivery={() => navigateToPath('/delivery')}
+      />
 
       {/* Compact Mobile Floating Cart Bar when cart has items */}
       <AnimatePresence>
         {cartItems.length > 0 && !isCartOpen && (
           <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
             className="sm:hidden fixed bottom-4 inset-x-4 z-[140]"
           >
-            <motion.button
+            <button
               type="button"
-              whileTap={{ scale: 0.97 }}
               onClick={() => setIsCartOpen(true)}
               className="w-full h-14 px-4 rounded-2xl bg-[#D92B2B] hover:bg-[#EF4444] text-white shadow-[0_14px_32px_rgba(217,43,43,0.35)] border border-red-400/40 flex items-center justify-between cursor-pointer transition-colors"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-black/15 flex items-center justify-center">
-                  <ShoppingBag className="w-4 h-4" />
+                  <ShoppingCart className="w-4 h-4" />
                 </div>
                 <span className="text-xs font-extrabold">
                   عرض السلة ({cartItemCount} {cartItemCount === 1 ? 'صنف' : 'أصناف'})
                 </span>
               </div>
               <span className="text-sm font-extrabold tabular-nums">{cartSubtotal} ج.م</span>
-            </motion.button>
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1103,6 +1110,7 @@ export default function App() {
         orderType={orderType}
         onOrderTypeChange={setOrderType}
         onViewItem={handleViewCartItem}
+        isLoggedIn={Boolean(currentUser?.isLoggedIn)}
         onCheckout={() => {
           setIsCartOpen(false);
           setOrderModalStep('checkout');
@@ -1130,6 +1138,12 @@ export default function App() {
         orderType={orderType}
         onOrderTypeChange={setOrderType}
         settings={siteSettings}
+        userLocation={userLocation}
+        onUpdateUserLocation={(loc) => setUserLocation(loc)}
+        onRequireLogin={() => setIsLoginOpen(true)}
+        onPhoneSaved={(savedPhone) =>
+          setCurrentUser((prev) => (prev ? { ...prev, phone: savedPhone } : prev))
+        }
         onOrderCompleted={() => {
           setCartItems([]);
           setHasActiveOrder(true);

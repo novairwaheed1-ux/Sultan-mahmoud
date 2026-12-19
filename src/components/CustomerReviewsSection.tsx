@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Star, MessageSquarePlus, CheckCircle2, AlertCircle, User, Utensils } from 'lucide-react';
 import type { MenuItem } from '../types';
 import type { UserProfile } from './LoginModal';
@@ -9,6 +9,7 @@ import {
   subscribeToReviews,
   submitReviewToFirestore,
 } from '../lib/dbService';
+import { containsProfanity } from '../utils/profanityFilter';
 
 interface CustomerReviewsSectionProps {
   menuItems: MenuItem[];
@@ -98,6 +99,11 @@ export default function CustomerReviewsSection({
       return;
     }
 
+    if (containsProfanity(cleanComment)) {
+      setErrorMsg('نعتذر، التعليق يحتوي على ألفاظ غير لائقة ولا يمكن نشره.');
+      return;
+    }
+
     const chosenDish = menuItems.find((item) => item.id === selectedDishId);
     const dishName = chosenDish
       ? chosenDish.name
@@ -141,18 +147,18 @@ export default function CustomerReviewsSection({
       viewport={{ once: true, amount: 'some' }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       id="customer-reviews"
-      className="w-full bg-[#16171B] border-t border-white/[0.06] py-12"
+      className="w-full bg-[#16171B] border-t border-white/[0.06] py-9 sm:py-12"
       dir="rtl"
     >
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-10">
         {/* Header & Overall Rating Summary */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-7">
           <div>
             <span className="text-xs font-semibold text-red-400">
               آراء عملاء مطعم السلطان محمود
             </span>
             <h2
-              className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-0.5"
+              className="text-lg sm:text-2xl font-bold text-white tracking-tight mt-0.5"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               تقييمات العملاء للوجبات
@@ -162,7 +168,10 @@ export default function CustomerReviewsSection({
             </p>
           </div>
 
-          <div className="flex items-center gap-3 bg-[#23252C] border border-white/[0.08] rounded-2xl px-4 py-3 shrink-0">
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            className="flex items-center gap-3 bg-[#23252C] border border-white/[0.08] rounded-2xl px-4 py-3 shrink-0 self-start md:self-auto"
+          >
             <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">
               {averageRating}
             </div>
@@ -183,13 +192,13 @@ export default function CustomerReviewsSection({
                 بناءً على {reviews.length} تقييم مسجل
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
 
         {/* Layout: Form + Reviews Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Add Review Card */}
-          <div className="lg:col-span-4 bg-[#23252C] border border-white/[0.08] rounded-2xl p-5">
+          <div className="lg:col-span-4 bg-[#23252C] border border-white/[0.08] rounded-2xl p-4 sm:p-5">
             <div className="flex items-center gap-2 mb-4 pb-3 border-b border-white/[0.08]">
               <MessageSquarePlus className="w-5 h-5 text-red-400" />
               <h3 className="text-sm sm:text-base font-bold text-white">أضف تقييمك الآن</h3>
@@ -197,19 +206,31 @@ export default function CustomerReviewsSection({
 
             {currentUser?.isLoggedIn ? (
               <form onSubmit={handleSubmit} className="space-y-4">
-                {errorMsg && (
-                  <div className="p-2.5 bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-semibold rounded-xl flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
+                <AnimatePresence>
+                  {errorMsg && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      className="p-2.5 bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-semibold rounded-xl flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{errorMsg}</span>
+                    </motion.div>
+                  )}
 
-                {successMsg && (
-                  <div className="p-2.5 bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs font-semibold rounded-xl flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{successMsg}</span>
-                  </div>
-                )}
+                  {successMsg && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      className="p-2.5 bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs font-semibold rounded-xl flex items-start gap-2"
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{successMsg}</span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <div>
                   <label className="text-xs font-semibold text-[#E5E5E5] mb-1.5 block">
@@ -218,7 +239,7 @@ export default function CustomerReviewsSection({
                   <select
                     value={selectedDishId}
                     onChange={(e) => setSelectedDishId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 focus:border-[#D92B2B] bg-[#16171B] text-xs sm:text-sm font-medium text-white outline-none cursor-pointer"
+                    className="w-full h-11 px-3.5 rounded-xl border border-white/10 focus:border-[#D92B2B] bg-[#16171B] text-xs sm:text-sm font-medium text-white outline-none cursor-pointer"
                   >
                     <option value="general">تقييم عام للمطعم</option>
                     {menuItems.map((item) => (
@@ -236,16 +257,18 @@ export default function CustomerReviewsSection({
                       {RATING_LABELS[activeStars]}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 bg-[#16171B] border border-white/10 rounded-xl px-3.5 py-2.5">
+                  <div className="flex items-center justify-between sm:justify-start gap-1 bg-[#16171B] border border-white/10 rounded-xl px-3 py-1.5">
                     {[1, 2, 3, 4, 5].map((star) => (
-                      <button
+                      <motion.button
                         key={star}
                         type="button"
+                        whileHover={{ scale: 1.15 }}
+                        whileTap={{ scale: 0.85 }}
                         onMouseEnter={() => setHoverRating(star)}
                         onMouseLeave={() => setHoverRating(0)}
                         onClick={() => setRating(star)}
                         aria-label={`تقييم ${star} نجوم`}
-                        className="p-1 transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                        className="w-10 h-10 flex items-center justify-center cursor-pointer"
                       >
                         <Star
                           className={`w-6 h-6 transition-colors ${
@@ -254,7 +277,7 @@ export default function CustomerReviewsSection({
                               : 'text-neutral-600'
                           }`}
                         />
-                      </button>
+                      </motion.button>
                     ))}
                   </div>
                 </div>
@@ -281,26 +304,29 @@ export default function CustomerReviewsSection({
                   </span>
                 </div>
 
-                <button
+                <motion.button
                   type="submit"
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.97 }}
                   disabled={isSubmitting}
-                  className="w-full py-3 px-4 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full h-11 px-4 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {isSubmitting ? 'جاري نشر التقييم...' : 'نشر التقييم'}
-                </button>
+                </motion.button>
               </form>
             ) : (
               <div className="py-6 text-center space-y-3">
                 <p className="text-xs text-[#BDBDBD] leading-relaxed">
                   إضافة التقييمات متاحة للعملاء المسجلين بحساب Google الرسمي.
                 </p>
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.97 }}
                   onClick={onRequireLogin}
-                  className="w-full py-3 px-4 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs cursor-pointer transition-colors"
+                  className="w-full h-11 px-4 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white font-extrabold text-xs cursor-pointer transition-colors"
                 >
                   تسجيل الدخول لإضافة تقييم
-                </button>
+                </motion.button>
               </div>
             )}
           </div>
@@ -308,28 +334,35 @@ export default function CustomerReviewsSection({
           {/* Existing Reviews Grid */}
           <div className="lg:col-span-8">
             {reviews.length === 0 ? (
-              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-10 text-center space-y-2">
-                <Utensils className="w-8 h-8 text-neutral-600 mx-auto" />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.97 }}
+                whileInView={{ opacity: 1, scale: 1 }}
+                viewport={{ once: true, amount: 'some' }}
+                className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-8 sm:p-10 text-center space-y-2.5"
+              >
+                <div>
+                  <Utensils className="w-8 h-8 text-red-400/75 mx-auto" />
+                </div>
                 <h3 className="text-sm font-bold text-white">لا توجد تقييمات منشورة بعد</h3>
                 <p className="text-xs text-[#BDBDBD]">
                   كن أول عميل يشارك تقييمه وتجربته مع وجبات مطعم السلطان محمود.
                 </p>
-              </div>
+              </motion.div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
                 {reviews.slice(0, 12).map((rev, idx) => (
                   <motion.article
                     key={rev.id || idx}
-                    initial={{ opacity: 0, y: 14 }}
-                    whileInView={{ opacity: 1, y: 0 }}
+                    initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
                     viewport={{ once: true, amount: 'some' }}
-                    whileHover={{ y: -3 }}
+                    whileHover={{ y: -2 }}
                     transition={{
                       duration: 0.28,
                       delay: Math.min(idx, 6) * 0.05,
                       ease: [0.16, 1, 0.3, 1],
                     }}
-                    className="bg-[#23252C] hover:bg-[#2A2D36] border border-white/[0.08] hover:border-red-500/30 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-colors"
+                    className="bg-[#23252C] hover:bg-[#2A2D36] border border-white/[0.08] hover:border-red-500/35 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-colors"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">

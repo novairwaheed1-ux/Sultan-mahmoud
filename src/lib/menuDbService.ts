@@ -38,15 +38,32 @@ function isCurrentUserVerifiedAdmin(): boolean {
   return Boolean(u && u.emailVerified && u.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 }
 
+const STATIC_IMAGE_BY_ID = new Map(
+  STATIC_MENU_ITEMS.map((item) => [item.id, item.image])
+);
+
 function enforceStaticImages(items: MenuItem[]): MenuItem[] {
-  return items.map((item) => ({
-    ...item,
-    available: item.available !== false,
-    image:
-      item.image && (item.image.startsWith('/dishes/') || item.image.startsWith('/images/') || item.image.startsWith('data:') || item.image.startsWith('http'))
-        ? item.image
-        : resolveDishImage(item.name, item.category, item.image),
-  }));
+  return items.map((item) => {
+    const rawImg = typeof item.image === 'string' ? item.image.trim() : '';
+    const isCustomOrStudioImage =
+      rawImg.startsWith('/assets/aistudio/') ||
+      rawImg.startsWith('data:') ||
+      rawImg.startsWith('http');
+    const isDrinkCutout = item.category === 'drinks' && rawImg.startsWith('/dishes/');
+
+    const resolvedImage =
+      isCustomOrStudioImage || isDrinkCutout
+        ? rawImg
+        : STATIC_IMAGE_BY_ID.get(item.id) ||
+          resolveDishImage(item.name, item.category, rawImg);
+
+    return {
+      ...item,
+      available: item.available !== false,
+      discountPercent: Number(item.discountPercent || 0) <= 1 ? 0 : Number(item.discountPercent),
+      image: resolvedImage,
+    };
+  });
 }
 
 function isLegacyMenu(items: MenuItem[]): boolean {

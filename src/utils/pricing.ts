@@ -1,7 +1,7 @@
 import type { Category, MenuItem, Offer, OrderType, Topping } from '../types.ts';
 
 export function isOfferCurrentlyValid(offer: Offer, now = new Date()): boolean {
-  if (!offer || !offer.active || !offer.discountPercent || offer.discountPercent <= 0) {
+  if (!offer || !offer.active || !offer.discountPercent || offer.discountPercent <= 1) {
     return false;
   }
 
@@ -45,6 +45,12 @@ export function getEffectiveItemPricing(
   let bestPercent = 0;
   let bestTitle: string | null = null;
 
+  const sanitizePercent = (val: unknown): number => {
+    const n = Number(val) || 0;
+    if (n <= 1) return 0; // Disallow meaningless 1% discounts
+    return Math.min(90, Math.round(n));
+  };
+
   // 1. Check active campaign offers matching item, category, or all
   for (const offer of offers) {
     if (!isOfferCurrentlyValid(offer, now)) continue;
@@ -56,28 +62,29 @@ export function getEffectiveItemPricing(
       Array.isArray(offer.itemIds) &&
       offer.itemIds.includes(item.id);
 
-    if ((appliesToAll || appliesToCategory || appliesToItem) && offer.discountPercent > bestPercent) {
-      bestPercent = Math.min(90, Math.max(0, Number(offer.discountPercent) || 0));
+    const offerPct = sanitizePercent(offer.discountPercent);
+    if ((appliesToAll || appliesToCategory || appliesToItem) && offerPct > bestPercent) {
+      bestPercent = offerPct;
       bestTitle = offer.title;
     }
   }
 
   // 2. Check category-level discount if higher
   const cat = categories.find((c) => c.id === item.category);
-  const catDiscount = Number(cat?.discountPercent || 0);
+  const catDiscount = sanitizePercent(cat?.discountPercent);
   if (catDiscount > bestPercent) {
-    bestPercent = Math.min(90, catDiscount);
+    bestPercent = catDiscount;
     bestTitle = cat ? `خصم ${cat.name}` : null;
   }
 
   // 3. Check item-level discount if higher
-  const itemDiscount = Number(item.discountPercent || 0);
+  const itemDiscount = sanitizePercent(item.discountPercent);
   if (itemDiscount > bestPercent) {
-    bestPercent = Math.min(90, itemDiscount);
+    bestPercent = itemDiscount;
     bestTitle = `خصم خاص`;
   }
 
-  if (bestPercent <= 0) {
+  if (bestPercent <= 1) {
     return {
       originalPrice: safeBase,
       finalPrice: safeBase,

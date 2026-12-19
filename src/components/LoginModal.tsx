@@ -419,7 +419,9 @@ export default function LoginModal({
                             className="p-3 bg-[#23252C] border border-white/[0.08] rounded-2xl text-xs space-y-1"
                           >
                             <div className="flex items-center justify-between font-bold">
-                              <span className="text-white">طلب #{ord.orderNumber}</span>
+                              <span className="text-white">
+                                طلب {String(ord.orderNumber).replace(/^#?SULTAN-/i, '')}
+                              </span>
                               <span className="text-red-400 tabular-nums">{ord.grandTotal} ج.م</span>
                             </div>
                             <div className="text-[11px] text-[#BDBDBD] flex items-center justify-between">

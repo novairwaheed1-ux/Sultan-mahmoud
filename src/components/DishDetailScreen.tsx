@@ -3,7 +3,7 @@ import {
   ChevronRight,
   Minus,
   Plus,
-  ShoppingBag,
+  ShoppingCart,
   Heart,
   Check,
   Star,
@@ -18,6 +18,7 @@ import { type CustomerReview, submitReviewToFirestore } from '../lib/dbService';
 import { motion, AnimatePresence } from 'motion/react';
 import { getToppingsForItem } from '../data/menuData';
 import { getEffectiveItemPricing } from '../utils/pricing';
+import { containsProfanity } from '../utils/profanityFilter';
 
 interface DishDetailScreenProps {
   key?: React.Key;
@@ -217,6 +218,11 @@ export default function DishDetailScreen({
       return;
     }
 
+    if (containsProfanity(cleanComment)) {
+      setReviewError('نعتذر، التعليق يحتوي على ألفاظ غير لائقة ولا يمكن نشره.');
+      return;
+    }
+
     setIsSubmittingReview(true);
     try {
       await submitReviewToFirestore({
@@ -260,27 +266,29 @@ export default function DishDetailScreen({
       >
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Top Bar */}
-          <div className="w-full max-w-2xl mx-auto flex items-center justify-between px-5 pt-4 pb-3 shrink-0 z-30 border-b border-white/[0.08]">
-            <button
+          <div className="w-full max-w-2xl mx-auto flex items-center justify-between px-3.5 sm:px-5 pt-3.5 pb-3 shrink-0 z-30 border-b border-white/[0.08]">
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.9 }}
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
               title="رجوع للقائمة"
             >
               <ChevronRight className="w-5 h-5" />
-            </button>
+            </motion.button>
 
             <span className="text-xs font-bold text-red-400">
               مطعم السلطان محمود السوري
             </span>
 
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.9 }}
               onClick={() => {
                 if (onToggleFavorite) onToggleFavorite(item.id);
                 else setLocalLike((p) => !p);
               }}
-              className="w-9 h-9 rounded-xl bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
               title="إضافة للمفضلة"
             >
               <Heart
@@ -288,11 +296,11 @@ export default function DishDetailScreen({
                   liked ? 'text-[#D92B2B] fill-[#D92B2B]' : 'text-[#BDBDBD]'
                 }`}
               />
-            </button>
+            </motion.button>
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-2xl mx-auto px-5 pb-28 pt-5 space-y-6">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-2xl mx-auto px-3.5 sm:px-5 pb-28 pt-4 sm:pt-5 space-y-5 sm:space-y-6">
             {/* Product Spotlight Card */}
             <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-5">
               <div className="flex-1 text-right min-w-0 space-y-2">
@@ -339,18 +347,18 @@ export default function DishDetailScreen({
 
               <div
                 ref={dockRef}
-                className="relative shrink-0 flex items-center justify-center w-40 h-40 sm:w-48 sm:h-48 rounded-2xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.06] p-3"
+                className="relative shrink-0 flex items-center justify-center w-44 h-36 sm:w-52 sm:h-40 rounded-2xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.06] overflow-hidden p-0"
               >
                 <motion.div
                   initial={
                     initialCoords
-                      ? { scale: 0.78, opacity: 0.6, rotate: -15 }
+                      ? { scale: 0.78, opacity: 0.6, rotate: -6 }
                       : { scale: 0.9, opacity: 0 }
                   }
                   animate={{
                     scale: sizeFactor.scale,
                     opacity: 1,
-                    rotate: rotation,
+                    rotate: item.category === 'drinks' ? rotation : 0,
                   }}
                   transition={{
                     scale: { type: 'spring', damping: 20, stiffness: 260 },
@@ -366,9 +374,14 @@ export default function DishDetailScreen({
                     loading="eager"
                     decoding="async"
                     onError={(e) => {
-                      e.currentTarget.src = '/dishes/grill_chicken.webp';
+                      e.currentTarget.src =
+                        '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp';
                     }}
-                    className="w-full h-full object-contain select-none pointer-events-none drop-shadow-[0_14px_24px_rgba(0,0,0,0.65)]"
+                    className={`w-full h-full select-none pointer-events-none ${
+                      item.image?.startsWith('data:image/png')
+                        ? 'object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.65)]'
+                        : 'object-cover rounded-xl'
+                    }`}
                   />
                 </motion.div>
               </div>
@@ -627,44 +640,53 @@ export default function DishDetailScreen({
           </div>
 
           {/* Sticky Bottom Action Bar */}
-          <div className="fixed bottom-0 inset-x-0 bg-[#16171B]/95 backdrop-blur-md border-t border-white/[0.08] p-3.5 sm:p-4 z-40">
-            <div className="max-w-2xl mx-auto flex items-center gap-3">
-              <div className="flex items-center gap-1.5 bg-[#23252C] rounded-xl p-1 shrink-0 border border-white/10">
-                <button
+          <motion.div
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed bottom-0 inset-x-0 bg-[#16171B]/95 backdrop-blur-md border-t border-white/[0.08] p-3 sm:p-4 z-40"
+          >
+            <div className="max-w-2xl mx-auto flex items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-1 bg-[#23252C] rounded-xl p-1 shrink-0 border border-white/10">
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.88 }}
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   disabled={quantity <= 1}
-                  className="w-8 h-8 rounded-lg bg-[#16171B] text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                  className="w-10 h-10 rounded-lg bg-[#16171B] text-white flex items-center justify-center disabled:opacity-30 cursor-pointer"
                 >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="w-7 text-center font-bold text-sm text-white tabular-nums">
+                  <Minus className="w-4 h-4" />
+                </motion.button>
+                <span className="w-8 text-center font-bold text-sm text-white tabular-nums">
                   {quantity}
                 </span>
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.88 }}
                   onClick={() => setQuantity((q) => q + 1)}
-                  className="w-8 h-8 rounded-lg bg-[#16171B] text-white flex items-center justify-center cursor-pointer"
+                  className="w-10 h-10 rounded-lg bg-[#16171B] text-white flex items-center justify-center cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+                  <Plus className="w-4 h-4" />
+                </motion.button>
               </div>
 
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.97 }}
                 onClick={handleAddToCartClick}
                 disabled={isAdding || isUnavailable}
-                className="flex-1 h-11 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-400 text-white active:scale-[0.98] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-950/35 transition-all cursor-pointer"
+                className="flex-1 h-12 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-400 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-red-950/35 transition-colors cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4" />
+                <ShoppingCart className="w-4.5 h-4.5" />
                 <span>
                   {isUnavailable
                     ? 'هذا الصنف غير متوفر حالياً'
                     : `إضافة للسلة (${currentPrice} ج.م)`}
                 </span>
-              </button>
+              </motion.button>
             </div>
-          </div>
+          </motion.div>
         </div>
       </motion.div>
     </AnimatePresence>

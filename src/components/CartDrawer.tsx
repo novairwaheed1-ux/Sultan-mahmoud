@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Minus, Plus, ArrowUpLeft, ShoppingBag, Truck, Store } from 'lucide-react';
+import { X, Minus, Plus, ArrowUpLeft, ShoppingCart, Truck, Store } from 'lucide-react';
 import type { CartItem, OrderType } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { DEFAULT_DELIVERY_FEE } from '../data/storeDefaults';
@@ -13,6 +13,7 @@ interface CartDrawerProps {
   onOrderTypeChange: (type: OrderType) => void;
   onCheckout: () => void;
   onViewItem?: (menuItemId: string) => void;
+  isLoggedIn?: boolean;
 }
 
 export default function CartDrawer({
@@ -24,6 +25,7 @@ export default function CartDrawer({
   onOrderTypeChange,
   onCheckout,
   onViewItem,
+  isLoggedIn = true,
 }: CartDrawerProps) {
   const updateQuantity = (id: string, delta: number) => {
     setItems((prev) =>
@@ -107,7 +109,7 @@ export default function CartDrawer({
                     key={item.id}
                     className="p-3.5 rounded-2xl bg-[#23252C] border border-white/[0.08] flex items-center gap-3.5"
                   >
-                    <div className="w-18 h-18 rounded-xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.06] shrink-0 p-1.5 flex items-center justify-center">
+                    <div className="w-20 h-16 rounded-xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.06] shrink-0 overflow-hidden flex items-center justify-center">
                       <img
                         referrerPolicy="no-referrer"
                         src={item.image}
@@ -115,9 +117,10 @@ export default function CartDrawer({
                         decoding="async"
                         loading="lazy"
                         onError={(e) => {
-                          e.currentTarget.src = '/dishes/grill_chicken.webp';
+                          e.currentTarget.src =
+                            '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp';
                         }}
-                        className="w-full h-full object-contain select-none pointer-events-none"
+                        className="w-full h-full object-cover select-none pointer-events-none"
                       />
                     </div>
 
@@ -185,7 +188,7 @@ export default function CartDrawer({
               ) : (
                 <div className="py-20 text-center flex flex-col items-center gap-3">
                   <div className="w-14 h-14 rounded-2xl bg-[#23252C] border border-white/10 flex items-center justify-center">
-                    <ShoppingBag className="w-7 h-7 text-[#8C8C8C]" />
+                    <ShoppingCart className="w-7 h-7 text-[#8C8C8C]" />
                   </div>
                   <p className="text-sm font-bold text-white">سلة طلباتك فارغة حالياً</p>
                   <p className="text-xs text-[#BDBDBD]">
@@ -253,13 +256,21 @@ export default function CartDrawer({
                 <span className="font-bold text-lg text-red-400">{total.toFixed(0)} ج.م</span>
               </div>
 
+              {items.length > 0 && !isLoggedIn && (
+                <p className="text-[11px] font-semibold text-red-300 bg-[#241315] border border-red-500/30 rounded-xl px-3 py-2 text-center">
+                  يتطلب إتمام الطلب تسجيل الدخول بحساب Google أولاً
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={onCheckout}
                 disabled={items.length === 0}
                 className="w-full h-12 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-500 text-white font-extrabold text-sm transition-colors cursor-pointer shadow-lg shadow-red-950/35"
               >
-                إتمام الطلب والدفع ({total.toFixed(0)} ج.م)
+                {items.length > 0 && !isLoggedIn
+                  ? `سجل الدخول لإتمام الطلب (${total.toFixed(0)} ج.م)`
+                  : `إتمام الطلب والدفع (${total.toFixed(0)} ج.م)`}
               </button>
             </div>
           </motion.aside>

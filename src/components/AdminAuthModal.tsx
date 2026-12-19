@@ -43,6 +43,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [passcodeUnavailable, setPasscodeUnavailable] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -57,6 +58,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
       .then((status) => {
         if (active) {
           setNeedsSetup(status.needsSetup);
+          setPasscodeUnavailable(status.source === 'google_required');
         }
       })
       .finally(() => {
@@ -260,6 +262,10 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
             <div className="py-5 flex flex-col items-center justify-center gap-2.5 text-[#BDBDBD] text-xs">
               <div className="w-5 h-5 border-2 border-[#D92B2B] border-t-transparent rounded-full animate-spin" />
               <span>جاري التحقق من الخادم...</span>
+            </div>
+          ) : passcodeUnavailable ? (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs leading-relaxed">
+              الدخول برمز المرور غير مفعل حالياً على هذه البيئة السحابية. يرجى تسجيل الدخول بحساب Google للإدارة أعلاه أو ضبط متغير <code className="font-mono text-white">ADMIN_PASSCODE</code> في إعدادات Cloudflare Secrets.
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3.5">

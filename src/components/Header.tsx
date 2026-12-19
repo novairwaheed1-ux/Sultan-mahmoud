@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence, useScroll, useSpring } from 'motion/react';
 import {
-  Search,
   Heart,
-  ShoppingBag,
-  User,
+  ShoppingCart,
   Menu,
   X,
   ShieldCheck,
   ClipboardCheck,
+  User,
 } from 'lucide-react';
 import type { UserProfile } from './LoginModal';
 import { ADMIN_EMAIL } from '../data/storeDefaults';
@@ -20,7 +19,6 @@ interface HeaderProps {
   isCartVibrating?: boolean;
   currentUser: UserProfile | null;
   onOpenMenuSection: () => void;
-  onOpenSearch: () => void;
   onOpenFavorites: () => void;
   onOpenCart: () => void;
   onOpenTracking: () => void;
@@ -39,7 +37,6 @@ export default function Header({
   isCartVibrating = false,
   currentUser,
   onOpenMenuSection,
-  onOpenSearch,
   onOpenFavorites,
   onOpenCart,
   onOpenTracking,
@@ -80,18 +77,16 @@ export default function Header({
     >
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between gap-3">
         {/* Right: Official Restaurant Logo & Brand Identity */}
-        <div className="flex items-center gap-3 min-w-0">
-          <motion.button
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
             type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.97 }}
             onClick={() => onScrollToSection('hero-section')}
             className="flex items-center gap-2.5 text-right cursor-pointer group shrink-0"
           >
             <img
               src={OFFICIAL_LOGO_URL}
               alt="شعار مطعم السلطان محمود السوري"
-              className="w-10 h-10 rounded-xl object-cover border border-[#D92B2B]/55 shadow-lg shadow-black/50 shrink-0 transition-transform duration-200 group-hover:scale-105"
+              className="w-10 h-10 rounded-xl object-cover border border-[#D92B2B]/55 shadow-lg shadow-black/50 shrink-0"
             />
             <div className="min-w-0">
               <span
@@ -104,7 +99,7 @@ export default function Header({
                 للمأكولات السورية
               </span>
             </div>
-          </motion.button>
+          </button>
         </div>
 
         {/* Center: Desktop Nav Links */}
@@ -124,47 +119,42 @@ export default function Header({
             </button>
           ))}
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.96 }}
             onClick={onOpenMenuSection}
             className="px-4 py-2 rounded-lg bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-md shadow-red-950/35"
           >
             تصفح الأقسام
-          </motion.button>
+          </button>
 
           {isAdminUser && (
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
               onClick={onNavigateAdmin}
               className="px-3 py-1.5 rounded-lg bg-[#23252C] hover:bg-[#2C2E36] border border-[#D92B2B]/45 text-red-300 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
               <span>لوحة التحكم</span>
-            </motion.button>
+            </button>
           )}
         </nav>
 
         {/* Left: Action Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.92 }}
-            onClick={onOpenSearch}
-            aria-label="بحث في المنيو"
-            className="w-9 h-9 rounded-lg bg-[#1B1C20] hover:bg-[#23252C] border border-white/[0.08] text-[#BDBDBD] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <Search className="w-4 h-4" />
-          </motion.button>
+          {isAdminUser && (
+            <button
+              type="button"
+              onClick={onNavigateAdmin}
+              className="lg:hidden h-9 px-2.5 rounded-lg bg-[#23252C] hover:bg-[#2C2E36] border border-[#D92B2B]/45 text-red-300 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+              title="لوحة الإدارة"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-red-400 shrink-0" />
+              <span>الإدارة</span>
+            </button>
+          )}
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.92 }}
             onClick={onOpenFavorites}
             aria-label="المفضلة"
             className="relative w-9 h-9 rounded-lg bg-[#1B1C20] hover:bg-[#23252C] border border-white/[0.08] text-[#BDBDBD] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
@@ -175,12 +165,10 @@ export default function Header({
                 {favoritesCount}
               </span>
             )}
-          </motion.button>
+          </button>
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.92 }}
             onClick={onOpenTracking}
             aria-label="متابعة الطلب"
             className="relative w-9 h-9 rounded-lg bg-[#1B1C20] hover:bg-[#23252C] border border-white/[0.08] text-[#BDBDBD] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
@@ -190,34 +178,34 @@ export default function Header({
             {hasActiveOrder && (
               <span className="absolute -top-1 -left-1 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[#111113]" />
             )}
-          </motion.button>
+          </button>
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.94 }}
             onClick={onOpenCart}
             aria-label="سلة الطلبات"
-            className={`relative h-9 px-2.5 sm:px-3 rounded-lg bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 text-white flex items-center gap-1.5 transition-all cursor-pointer cart-icon-target ${
-              isCartVibrating ? 'scale-105 ring-2 ring-[#D92B2B]/65' : ''
+            className={`relative h-10 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 text-white flex items-center gap-1.5 transition-colors cursor-pointer cart-icon-target ${
+              isCartVibrating ? 'ring-2 ring-[#D92B2B]/60' : ''
             }`}
           >
-            <ShoppingBag className="w-4 h-4 text-red-400" />
+            <ShoppingCart className="w-4 h-4 text-red-400" />
             <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">السلة</span>
             {cartCount > 0 && (
               <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D92B2B] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
                 {cartCount}
               </span>
             )}
-          </motion.button>
+          </button>
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.94 }}
             onClick={onOpenLogin}
-            className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#1B1C20] hover:bg-[#23252C] border border-white/[0.08] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title={currentUser?.isLoggedIn ? currentUser.name : 'تسجيل الدخول بحساب Google'}
+            className={`h-9 px-3 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              currentUser?.isLoggedIn
+                ? 'bg-[#1B1C20] hover:bg-[#23252C] border border-white/[0.08] text-white'
+                : 'bg-[#D92B2B] hover:bg-[#EF4444] text-white shadow-md shadow-red-950/35'
+            }`}
+            title={currentUser?.isLoggedIn ? currentUser.name : 'سجل الدخول الآن بحساب Google'}
           >
             {currentUser?.isLoggedIn && currentUser.avatar ? (
               <img
@@ -227,12 +215,12 @@ export default function Header({
                 className="w-5 h-5 rounded-full object-cover"
               />
             ) : (
-              <User className="w-4 h-4 text-[#BDBDBD]" />
+              <User className="w-4 h-4 shrink-0" />
             )}
-            <span className="hidden md:inline max-w-[96px] truncate">
-              {currentUser?.isLoggedIn ? currentUser.name : 'دخول'}
+            <span className="max-w-[96px] sm:max-w-[125px] truncate">
+              {currentUser?.isLoggedIn ? currentUser.name : 'سجل الدخول الآن'}
             </span>
-          </motion.button>
+          </button>
 
           {/* Mobile Drawer Trigger */}
           <button

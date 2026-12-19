@@ -17,7 +17,12 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import type { OrderRecord, OrderStatusHistoryEntry, PaymentDetails } from '../types';
+import type {
+  OrderLocation,
+  OrderRecord,
+  OrderStatusHistoryEntry,
+  PaymentDetails,
+} from '../types';
 import { ADMIN_EMAIL } from '../data/storeDefaults';
 import {
   encryptSensitiveObject,
@@ -164,6 +169,10 @@ export async function syncOrderToFirestore(
   order: OrderRecord,
   idempotencyKey?: string
 ): Promise<string> {
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid) {
+    throw new Error('AUTH_REQUIRED');
+  }
   try {
     const orderDocId = order.id || `ord_${Date.now()}`;
     const orderRef = doc(db, 'orders', orderDocId);
@@ -178,8 +187,10 @@ export async function syncOrderToFirestore(
       address: resolvedAddress,
       notes: order.notes || '',
       floorApartment: order.floorApartment || '',
+      location: order.location || null,
       userEmail: order.userEmail || null,
       paymentDetails: order.paymentDetails || null,
+      deliveryCode: order.deliveryCode || null,
     };
 
     const [encryptedClientEnvelope, fbToken] = await Promise.all([
@@ -190,6 +201,8 @@ export async function syncOrderToFirestore(
     let serverSealData: {
       serverEnvelope?: unknown;
       integrityHash?: string;
+      deliveryCode?: string;
+      location?: OrderLocation | null;
       subtotal?: number;
       discountTotal?: number;
       deliveryFee?: number;
@@ -215,8 +228,10 @@ export async function syncOrderToFirestore(
           customerName: sensitivePii.customerName,
           phone: sensitivePii.phone,
           address: sensitivePii.address,
+          floorApartment: sensitivePii.floorApartment,
           notes: sensitivePii.notes,
-          userEmail: sensitivePii.userEmail,
+          location: order.location || null,
+          userEmail: auth.currentUser?.email || sensitivePii.userEmail,
           items: order.items,
           status: order.status || 'preparing',
           paymentMethod: order.paymentMethod,
@@ -239,6 +254,15 @@ export async function syncOrderToFirestore(
       // Backend fallback still proceeds to Firestore persistence
     }
 
+    const resolvedDeliveryCode = serverSealData?.deliveryCode || order.deliveryCode || null;
+    const resolvedLocation = serverSealData?.location ?? order.location ?? null;
+    if (resolvedDeliveryCode) {
+      order.deliveryCode = resolvedDeliveryCode;
+    }
+    if (resolvedLocation) {
+      order.location = resolvedLocation;
+    }
+
     const firstWordName = (order.customerName || 'عميل').trim().split(/\s+/)[0];
     const safeNameLabel = encryptedClientEnvelope ? `${firstWordName} (محمي)` : sensitivePii.customerName;
 
@@ -252,15 +276,17 @@ export async function syncOrderToFirestore(
     ];
 
     const payload = stripUndefined({
-      orderNumber: `SULTAN-${order.orderNumber}`,
+      orderNumber: String(order.orderNumber),
       numericOrderNumber: order.orderNumber,
-      userId: auth.currentUser?.uid || null,
+      deliveryCode: resolvedDeliveryCode,
+      userId: currentUid,
       orderType: order.orderType || 'delivery',
       customerName: safeNameLabel,
       phone: encryptedClientEnvelope ? maskPhone(order.phone) : order.phone,
       address: encryptedClientEnvelope ? maskAddress(resolvedAddress) : resolvedAddress,
       floorApartment: order.floorApartment ? '***' : undefined,
       notes: order.notes || undefined,
+      location: resolvedLocation,
       items: order.items,
       itemsCount: order.itemsCount || order.items.length,
       subtotal: serverSealData?.subtotal ?? order.subtotal,
@@ -314,8 +340,8 @@ export async function syncOrderToFirestore(
     await setDoc(orderRef, payload, { merge: true });
     return orderDocId;
   } catch (error) {
-    console.warn('Firestore order sync notice:', error);
-    return order.id;
+    console.error('Firestore order sync error:', error);
+    throw error;
   }
 }
 
@@ -343,9 +369,14 @@ export async function decryptOrderRecord<T extends Record<string, any>>(
           if (json?.ok && json?.data) {
             return {
               ...rawOrder,
+              deliveryCode: json.data.deliveryCode || rawOrder.deliveryCode,
+              location: json.data.location || rawOrder.location,
               customerName: json.data.customerName || rawOrder.customerName,
               phone: json.data.phone || rawOrder.phone,
               address: json.data.address || rawOrder.address,
+              floorApartment:
+                json.data.floorApartment ||
+                (rawOrder.floorApartment === '***' ? '' : rawOrder.floorApartment),
               notes: json.data.notes || rawOrder.notes,
               userEmail: json.data.userEmail || rawOrder.userEmail,
               paymentDetails: json.data.paymentDetails || rawOrder.paymentDetails,
@@ -361,7 +392,10 @@ export async function decryptOrderRecord<T extends Record<string, any>>(
       customerName?: string;
       phone?: string;
       address?: string;
+      floorApartment?: string;
       notes?: string;
+      location?: OrderLocation | null;
+      deliveryCode?: string | null;
       userEmail?: string;
       paymentDetails?: unknown;
     }>(rawOrder.encryptedClientEnvelope as ClientEncryptedEnvelope, 'orders_pii');
@@ -369,9 +403,14 @@ export async function decryptOrderRecord<T extends Record<string, any>>(
     if (decrypted) {
       return {
         ...rawOrder,
+        deliveryCode: decrypted.deliveryCode || rawOrder.deliveryCode,
+        location: decrypted.location || rawOrder.location,
         customerName: decrypted.customerName || rawOrder.customerName,
         phone: decrypted.phone || rawOrder.phone,
         address: decrypted.address || rawOrder.address,
+        floorApartment:
+          decrypted.floorApartment ||
+          (rawOrder.floorApartment === '***' ? '' : rawOrder.floorApartment),
         notes: decrypted.notes || rawOrder.notes,
         userEmail: decrypted.userEmail || rawOrder.userEmail,
         paymentDetails: decrypted.paymentDetails || rawOrder.paymentDetails,
@@ -581,6 +620,8 @@ export async function fetchUserOrdersFromDatabase(
       const normalized: OrderRecord = {
         id: d.id,
         orderNumber: Number(d.numericOrderNumber || String(d.orderNumber || '').replace(/\D/g, '') || 0),
+        deliveryCode: d.deliveryCode || undefined,
+        location: d.location || undefined,
         orderType: d.orderType === 'pickup' ? 'pickup' : 'delivery',
         createdAt: createdAtIso,
         formattedDate,
@@ -596,6 +637,8 @@ export async function fetchUserOrdersFromDatabase(
         customerName: d.customerName || 'عميل السلطان محمود',
         phone: d.phone || '',
         address: d.address || '',
+        floorApartment: d.floorApartment && d.floorApartment !== '***' ? d.floorApartment : undefined,
+        notes: d.notes || undefined,
         paymentMethod: d.paymentMethod || 'الدفع نقداً عند الاستلام',
         paymentStatus: d.paymentStatus || 'cash_on_delivery',
         paymentDetails: d.paymentDetails || undefined,
@@ -631,6 +674,26 @@ export async function fetchUserSavedPhone(uid: string): Promise<string | null> {
     }
   } catch {}
   return null;
+}
+
+export async function saveUserSavedPhone(uid: string, phone: string): Promise<void> {
+  if (!uid || !phone) return;
+  const cleaned = phone.trim();
+  if (!cleaned) return;
+  const encryptedPhone = await encryptSensitiveObject(
+    { phone: cleaned },
+    `user:${uid}`
+  );
+  await setDoc(
+    doc(db, 'users', uid),
+    {
+      phone: maskPhone(cleaned),
+      encryptedPhoneEnvelope: encryptedPhone || null,
+      encryptionAlg: 'AES-256-GCM',
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
 }
 
 export function subscribeToLiveOrder(
@@ -739,6 +802,13 @@ export async function submitReviewToFirestore(review: CustomerReview): Promise<b
   }
 }
 
+export const REVIEWS_RESET_EPOCH = '2026-12-19T17:35:00.000Z';
+
+function isPostResetReview(review: CustomerReview): boolean {
+  if (!review.createdAt || typeof review.createdAt !== 'string') return false;
+  return review.createdAt >= REVIEWS_RESET_EPOCH;
+}
+
 export function subscribeToReviews(onUpdate: (reviews: CustomerReview[]) => void): () => void {
   try {
     const q = query(collection(db, 'reviews'), orderBy('createdAtServer', 'desc'), limit(80));
@@ -747,7 +817,10 @@ export function subscribeToReviews(onUpdate: (reviews: CustomerReview[]) => void
       (snapshot) => {
         const results: CustomerReview[] = [];
         snapshot.forEach((docSnap) => {
-          results.push({ id: docSnap.id, ...(docSnap.data() as any) });
+          const item = { id: docSnap.id, ...(docSnap.data() as any) } as CustomerReview;
+          if (isPostResetReview(item)) {
+            results.push(item);
+          }
         });
         onUpdate(results);
       },
@@ -766,7 +839,10 @@ export async function getRecentReviews(): Promise<CustomerReview[]> {
     const snapshot = await getDocs(q);
     const results: CustomerReview[] = [];
     snapshot.forEach((docSnap) => {
-      results.push({ id: docSnap.id, ...(docSnap.data() as any) });
+      const item = { id: docSnap.id, ...(docSnap.data() as any) } as CustomerReview;
+      if (isPostResetReview(item)) {
+        results.push(item);
+      }
     });
     return results;
   } catch (error) {
@@ -786,6 +862,31 @@ export async function deleteReviewFromFirestore(reviewId: string): Promise<boole
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `reviews/${reviewId}`);
+  }
+}
+
+export async function purgeLegacyReviewsInFirestore(): Promise<number> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    return 0;
+  }
+  try {
+    const snap = await getDocs(collection(db, 'reviews'));
+    if (snap.empty) return 0;
+    const legacyDocs = snap.docs.filter((d) => {
+      const data = d.data() as CustomerReview;
+      return !isPostResetReview(data);
+    });
+    if (legacyDocs.length === 0) return 0;
+    for (let i = 0; i < legacyDocs.length; i += 400) {
+      const chunk = legacyDocs.slice(i, i + 400);
+      const batch = writeBatch(db);
+      chunk.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return legacyDocs.length;
+  } catch {
+    return 0;
   }
 }
 

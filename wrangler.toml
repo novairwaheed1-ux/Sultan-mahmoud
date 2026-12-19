@@ -1,0 +1,17 @@
+# Cloudflare Pages Configuration — مطعم السلطان محمود السوري
+name = "sultan-mahmud-restaurant"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "production"
+FIREBASE_PROJECT_ID = "adroit-parser-txctm"
+FIREBASE_DATABASE_ID = "ai-studio-alandalous-88e26461-3a3c-4eb6-beb7-1e18971b2dc9"
+
+# Optional Durable Cross-Isolate Storage (Cloudflare KV)
+# Create with: npx wrangler kv namespace create SULTAN_KV
+# Then uncomment and replace <KV_NAMESPACE_ID> below or bind in Cloudflare Pages Dashboard -> Settings -> Functions -> KV namespace bindings:
+# [[kv_namespaces]]
+# binding = "SULTAN_KV"
+# id = "<KV_NAMESPACE_ID>"

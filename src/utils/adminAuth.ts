@@ -7,7 +7,7 @@ let inMemoryAdminBearerToken: string | null = null;
 
 export interface AdminAuthStatus {
   needsSetup: boolean;
-  source: 'env' | 'claimed' | 'unconfigured';
+  source: 'env' | 'claimed' | 'unconfigured' | 'google_required';
 }
 
 export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {

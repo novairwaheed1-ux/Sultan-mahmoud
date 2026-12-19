@@ -44,20 +44,20 @@ export async function syncUserOrdersFromCloud(
   return sorted;
 }
 
-export function saveOrderToHistory(order: OrderRecord): void {
+export async function saveOrderToHistory(order: OrderRecord): Promise<void> {
   if (typeof window === 'undefined') return;
-  try {
-    const existing = inMemoryOrders.filter((o) => o.id !== order.id);
-    inMemoryOrders = [order, ...existing];
-    emitOrdersUpdated();
+  const existing = inMemoryOrders.filter((o) => o.id !== order.id);
+  inMemoryOrders = [order, ...existing];
+  emitOrdersUpdated();
 
-    // Encrypt & seal strictly on backend + Firestore cloud database
-    syncOrderToFirestore(order).catch((err) => {
-      console.warn('Background Firestore order sync notice:', err);
-    });
-  } catch (e) {
-    console.error('Error saving order to history:', e);
-  }
+  // Encrypt & seal on backend + Firestore cloud database and wait for confirmation
+  await syncOrderToFirestore(order);
+  inMemoryOrders = inMemoryOrders.map((o) =>
+    o.id === order.id
+      ? { ...o, deliveryCode: order.deliveryCode, location: order.location }
+      : o
+  );
+  emitOrdersUpdated();
 }
 
 export function updateStoredOrderStatus(orderId: string, status: OrderRecord['status']): void {

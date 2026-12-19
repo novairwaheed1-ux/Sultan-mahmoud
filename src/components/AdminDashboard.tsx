@@ -40,7 +40,20 @@ import {
   CreditCard,
   MessageSquare,
   XCircle,
+  Mail,
+  KeyRound,
+  Copy,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
+import {
+  APIProvider,
+  Map as GoogleMap,
+  AdvancedMarker,
+  Pin,
+  useApiLoadingStatus,
+  APILoadingStatus,
+} from '@vis.gl/react-google-maps';
 import type { Category, MenuItem, Offer, OrderRecord, SiteSettings } from '../types';
 import { DEFAULT_CATEGORIES } from '../data/storeDefaults';
 import {
@@ -73,9 +86,95 @@ import { logoutAdmin, getAdminBearerToken } from '../utils/adminAuth';
 import { matchesArabicSearch } from '../utils/arabicSearch';
 import { isOfferCurrentlyValid } from '../utils/pricing';
 import { compressBannerImage } from '../utils/imageFilter';
+import {
+  RESTAURANT_DEFAULT_CENTER,
+  buildDeliveryPortalUrl,
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsTextQueryUrl,
+} from '../utils/geolocation';
 import { AdminDishModal } from './AdminDishModal';
 
-type AdminTab = 'overview' | 'orders' | 'menu' | 'categories' | 'offers' | 'reviews' | 'settings';
+type AdminTab =
+  | 'overview'
+  | 'orders'
+  | 'delivery_map'
+  | 'menu'
+  | 'categories'
+  | 'offers'
+  | 'reviews'
+  | 'settings';
+
+const ADMIN_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+const ADMIN_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
+
+function AdminOrdersMapInner({
+  deliveryOrders,
+  selectedOrderId,
+  onSelectOrder,
+}: {
+  deliveryOrders: any[];
+  selectedOrderId: string | null;
+  onSelectOrder: (orderId: string) => void;
+}) {
+  const status = useApiLoadingStatus();
+  const mappedOrders = deliveryOrders.filter(
+    (o) => typeof o?.location?.lat === 'number' && typeof o?.location?.lng === 'number'
+  );
+  const selected = mappedOrders.find((o) => o.id === selectedOrderId) || mappedOrders[0] || null;
+  const center = selected
+    ? { lat: selected.location.lat, lng: selected.location.lng }
+    : RESTAURANT_DEFAULT_CENTER;
+
+  if (
+    !ADMIN_MAPS_API_KEY ||
+    status === APILoadingStatus.FAILED ||
+    status === APILoadingStatus.AUTH_FAILURE
+  ) {
+    return (
+      <div className="w-full h-full bg-[#111113] flex flex-col items-center justify-center p-6 text-center gap-2 border border-white/[0.08] rounded-2xl">
+        <MapPin className="w-8 h-8 text-red-400" />
+        <p className="text-sm font-bold text-white">
+          عرض الإحداثيات وخرائط التوصيل ({mappedOrders.length} طلب بإحداثيات GPS)
+        </p>
+        <p className="text-xs text-[#BDBDBD]">
+          استخدم أزرار "فتح في خرائط جوجل" في البطاقات لفتح أي طلب مباشرة على الخريطة.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <GoogleMap
+      mapId="DEMO_MAP_ID"
+      internalUsageAttributionIds={ADMIN_ATTRIBUTION_IDS}
+      center={center}
+      defaultZoom={13}
+      gestureHandling="greedy"
+      streetViewControl={false}
+      mapTypeControl={false}
+      style={{ width: '100%', height: '100%' }}
+    >
+      {mappedOrders.map((ord) => {
+        const isSelected = selected?.id === ord.id;
+        return (
+          <AdvancedMarker
+            key={ord.id}
+            position={{ lat: ord.location.lat, lng: ord.location.lng }}
+            title={`طلب ${cleanInvoiceDisplay(ord)} - ${ord.customerName}`}
+            onClick={() => onSelectOrder(ord.id)}
+          >
+            <Pin
+              background={isSelected ? '#10B981' : '#D92B2B'}
+              borderColor="#FFFFFF"
+              glyphColor="#FFFFFF"
+              scale={isSelected ? 1.25 : 1.05}
+            />
+          </AdvancedMarker>
+        );
+      })}
+    </GoogleMap>
+  );
+}
 
 interface AdminDashboardProps {
   isOpen: boolean;
@@ -84,6 +183,7 @@ interface AdminDashboardProps {
   offers: Offer[];
   settings: SiteSettings;
   onClose: () => void;
+  onNavigateDelivery?: () => void;
   onRefreshMenu: () => void;
   embeddedMode?: boolean;
 }
@@ -101,18 +201,34 @@ const CATEGORY_IMAGE_OPTIONS = [
   { label: 'قنابل السلطان (الجديدة)', url: '/assets/aistudio/Unknown-24_58cf0b45.webp' },
   { label: 'شاورما بالوزن (الجديدة)', url: '/assets/aistudio/Unknown-12_694dfbcf.webp' },
   { label: 'الإضافات والمقبلات (الجديدة)', url: '/assets/aistudio/image_8f1c97db7d36_e6e678c8.webp' },
-  { label: 'المشروبات', url: '/dishes/drink_cola.webp' },
-  { label: 'فراخ شواية (كلاسيك)', url: '/images/categories/grilled-chicken.webp' },
-  { label: 'فرايد شيكن وبروستد (كلاسيك)', url: '/images/categories/broasted.jpeg' },
-  { label: 'الشاورما السوري (كلاسيك)', url: '/images/categories/syrian.jpeg' },
-  { label: 'فتة الشاورما (كلاسيك)', url: '/images/categories/fatta.webp' },
-  { label: 'المشويات على الفحم (كلاسيك)', url: '/images/categories/grill.jpeg' },
-  { label: 'ساندوتشات غربي (كلاسيك)', url: '/images/categories/western-sandwiches.jpeg' },
-  { label: 'وجبات غربي (كلاسيك)', url: '/images/categories/western-meals.webp' },
-  { label: 'الكريب (كلاسيك)', url: '/images/categories/crepe.jpeg' },
-  { label: 'قنابل السلطان (كلاسيك)', url: '/images/categories/fateela.jpeg' },
-  { label: 'الإضافات والمقبلات (كلاسيك)', url: '/images/categories/additions.webp' },
+  { label: 'المشروبات', url: '/dishes/drinks_category.webp' },
+  { label: 'بانر عرض البروستد (15%)', url: '/assets/aistudio/961467704_2398692470957866_1778485522576757821_n_e068f35c.webp' },
+  { label: 'بانر عرض الفراخ الشواية (20%)', url: '/assets/aistudio/961467860_2257614698492051_6168521273548160917_n_224dfb5e.webp' },
+  { label: 'بانر عرض الكريب (2+1 هدية)', url: '/assets/aistudio/938936925_4622537028063283_7038378613785931126_n_81f9b104.webp' },
 ];
+
+function cleanInvoiceDisplay(ord: any): string {
+  const raw = String(ord?.numericOrderNumber || ord?.orderNumber || ord?.id || '').trim();
+  return raw.replace(/^#?SULTAN-/i, '').replace(/^#/, '');
+}
+
+function getOrderTimeMs(ord: any): number {
+  if (typeof ord?.clientTimestamp === 'number' && ord.clientTimestamp > 0) {
+    return ord.clientTimestamp;
+  }
+  if (ord?.createdAtIso) {
+    const parsed = Date.parse(String(ord.createdAtIso));
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  if (ord?.createdAt?.seconds) {
+    return Number(ord.createdAt.seconds) * 1000;
+  }
+  if (ord?.createdAt) {
+    const parsed = Date.parse(String(ord.createdAt));
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   isOpen,
@@ -121,6 +237,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   offers,
   settings,
   onClose,
+  onNavigateDelivery,
   onRefreshMenu,
   embeddedMode = false,
 }) => {
@@ -132,6 +249,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [selectedMapOrderId, setSelectedMapOrderId] = useState<string | null>(null);
 
   // Reviews states
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
@@ -279,6 +397,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const overviewStats = useMemo(() => {
     const validOrders = liveOrders.filter((o) => o.status !== 'cancelled');
     const totalRevenue = validOrders.reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayStartMs = todayStart.getTime();
+    const todayOrders = liveOrders.filter((o) => getOrderTimeMs(o) >= todayStartMs);
+    const todayValidOrders = todayOrders.filter((o) => o.status !== 'cancelled');
+    const todayRevenue = todayValidOrders.reduce(
+      (sum, o) => sum + (Number(o.grandTotal) || 0),
+      0
+    );
+
     const activeOrdersCount = liveOrders.filter(
       (o) => o.status !== 'delivered' && o.status !== 'cancelled'
     ).length;
@@ -309,6 +438,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return {
       totalOrders: liveOrders.length,
       totalRevenue,
+      todayOrdersCount: todayOrders.length,
+      todayRevenue,
       activeOrdersCount,
       deliveredOrdersCount,
       validOffersCount,
@@ -395,7 +526,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (orderSearchQuery.trim()) {
       const q = orderSearchQuery.trim().toLowerCase();
       list = list.filter((o) => {
-        const hay = `${o.orderNumber || ''} ${o.numericOrderNumber || ''} ${o.customerName || ''} ${o.phone || ''} ${o.address || ''}`.toLowerCase();
+        const hay = `${o.orderNumber || ''} ${o.numericOrderNumber || ''} ${o.customerName || ''} ${o.userEmail || ''} ${o.phone || ''} ${o.address || ''}`.toLowerCase();
         return hay.includes(q) || matchesArabicSearch(orderSearchQuery.trim(), hay);
       });
     }
@@ -535,6 +666,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         editingCategory?.id ||
         catForm.id.trim() ||
         `cat-${Date.now().toString(36)}`;
+      const rawDiscount = Math.max(0, Math.min(90, Math.round(Number(catForm.discountPercent) || 0)));
+      const cleanDiscount = rawDiscount === 1 ? 0 : rawDiscount;
       const payload: Category = {
         ...catForm,
         id: catId,
@@ -542,7 +675,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         subtitle: (catForm.subtitle || '').trim(),
         sortOrder: Number(catForm.sortOrder || 1),
         visible: catForm.visible !== false,
-        discountPercent: Math.max(0, Math.min(90, Number(catForm.discountPercent) || 0)),
+        discountPercent: cleanDiscount,
       };
       await saveCategoryToFirestore(payload);
       const nextCats = editingCategory
@@ -632,12 +765,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSavingOffer(true);
     try {
       const offerId = editingOffer?.id || `offer-${Date.now().toString(36)}`;
+      const rawOfferDiscount = Math.round(Number(offerForm.discountPercent) || 10);
+      const cleanOfferDiscount = Math.max(2, Math.min(90, rawOfferDiscount === 1 ? 2 : rawOfferDiscount));
       const payload: Offer = {
         ...offerForm,
         id: offerId,
         title: offerForm.title.trim(),
         description: (offerForm.description || '').trim(),
-        discountPercent: Math.max(1, Math.min(90, Number(offerForm.discountPercent) || 10)),
+        discountPercent: cleanOfferDiscount,
         categoryId: offerForm.targetType === 'category' ? offerForm.categoryId || null : null,
         itemIds: offerForm.targetType === 'items' ? offerForm.itemIds || [] : [],
         bannerImage: offerForm.bannerImage ? offerForm.bannerImage.trim() : null,
@@ -725,10 +860,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ord.paymentDetails
     );
     if (ok) {
+      const displayNum = cleanInvoiceDisplay(ord);
       showToast(
         nextPaymentStatus === 'paid'
-          ? `تم تأكيد استلام الدفع للطلب #${ord.orderNumber || ord.id}`
-          : `تم رفض إيصال الدفع للطلب #${ord.orderNumber || ord.id}`,
+          ? `تم تأكيد استلام الدفع للطلب ${displayNum}`
+          : `تم رفض إيصال الدفع للطلب ${displayNum}`,
         nextPaymentStatus === 'paid' ? 'success' : 'info'
       );
     } else {
@@ -780,9 +916,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     onClose();
   };
 
+  const deliveryOrdersList = useMemo(
+    () => liveOrders.filter((o) => o.orderType !== 'pickup' && o.status !== 'cancelled'),
+    [liveOrders]
+  );
+
   const tabsMeta: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: 'نظرة عامة', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'orders', label: 'الطلبات', icon: <ClipboardList className="w-4 h-4" />, badge: overviewStats.activeOrdersCount },
+    { id: 'delivery_map', label: 'مواقع الطلبات', icon: <MapPin className="w-4 h-4" />, badge: deliveryOrdersList.length },
     { id: 'menu', label: 'المنتجات', icon: <UtensilsCrossed className="w-4 h-4" />, badge: menuItems.length },
     { id: 'categories', label: 'التصنيفات', icon: <Layers className="w-4 h-4" />, badge: sortedCategories.length },
     { id: 'offers', label: 'العروض والخصومات', icon: <Tag className="w-4 h-4" />, badge: overviewStats.validOffersCount },
@@ -921,7 +1063,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 1: OVERVIEW ================= */}
           {activeTab === 'overview' && (
             <div className="space-y-6 max-w-6xl">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                <div className="bg-[#1B1C20] border border-[#D92B2B]/35 rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
+                    <span>طلبات اليوم</span>
+                    <Calendar className="w-4 h-4 text-red-400" />
+                  </div>
+                  <p className="text-2xl font-bold text-white tabular-nums">
+                    {overviewStats.todayOrdersCount}
+                  </p>
+                  <p className="text-[11px] text-[#8E8E8E]">
+                    نشط الآن: {overviewStats.activeOrdersCount} طلب
+                  </p>
+                </div>
+
+                <div className="bg-[#1B1C20] border border-emerald-500/30 rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
+                    <span>أرباح اليوم</span>
+                    <DollarSign className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <p className="text-2xl font-bold text-emerald-400 tabular-nums">
+                    {overviewStats.todayRevenue.toLocaleString()} ج.م
+                  </p>
+                  <p className="text-[11px] text-[#8E8E8E]">
+                    إيرادات الطلبات المسجلة اليوم
+                  </p>
+                </div>
+
                 <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
                     <span>إجمالي الطلبات</span>
@@ -931,20 +1099,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {overviewStats.totalOrders}
                   </p>
                   <p className="text-[11px] text-[#8E8E8E]">
-                    نشط الآن: {overviewStats.activeOrdersCount} طلب
+                    مكتمل: {overviewStats.deliveredOrdersCount} طلب
                   </p>
                 </div>
 
                 <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[#BDBDBD] text-xs">
                     <span>إجمالي المبيعات</span>
-                    <DollarSign className="w-4 h-4 text-emerald-400" />
+                    <TrendingUp className="w-4 h-4 text-emerald-400" />
                   </div>
                   <p className="text-2xl font-bold text-emerald-400 tabular-nums">
                     {overviewStats.totalRevenue.toLocaleString()} ج.م
                   </p>
                   <p className="text-[11px] text-[#8E8E8E]">
-                    مكتمل: {overviewStats.deliveredOrdersCount} طلب
+                    كافة الطلبات المعتمدة
                   </p>
                 </div>
 
@@ -1023,7 +1191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+                      <Radio className="w-4 h-4 text-emerald-400" />
                       <span>أحدث الطلبات المباشرة</span>
                     </h2>
                     <button
@@ -1049,7 +1217,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               <span className="text-xs font-bold text-red-400 font-mono">
-                                #{ord.orderNumber || ord.id}
+                                {cleanInvoiceDisplay(ord)}
                               </span>
                               <span className="text-xs font-bold text-white truncate">
                                 {ord.customerName}
@@ -1075,11 +1243,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 2: ORDERS ================= */}
           {activeTab === 'orders' && (
             <div className="space-y-4 max-w-6xl">
+              {/* Daily Profit & Orders Summary */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-[#1B1C20] border border-[#D92B2B]/35 rounded-2xl p-3.5">
+                  <span className="text-[11px] text-[#BDBDBD] block">طلبات اليوم</span>
+                  <span className="text-xl font-bold text-white tabular-nums mt-0.5 block">
+                    {overviewStats.todayOrdersCount} طلب
+                  </span>
+                </div>
+                <div className="bg-[#1B1C20] border border-emerald-500/30 rounded-2xl p-3.5">
+                  <span className="text-[11px] text-[#BDBDBD] block">أرباح اليوم</span>
+                  <span className="text-xl font-bold text-emerald-400 tabular-nums mt-0.5 block">
+                    {overviewStats.todayRevenue.toLocaleString()} ج.م
+                  </span>
+                </div>
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-3.5">
+                  <span className="text-[11px] text-[#BDBDBD] block">الطلبات النشطة</span>
+                  <span className="text-xl font-bold text-red-400 tabular-nums mt-0.5 block">
+                    {overviewStats.activeOrdersCount} طلب
+                  </span>
+                </div>
+                <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-3.5">
+                  <span className="text-[11px] text-[#BDBDBD] block">إجمالي المبيعات</span>
+                  <span className="text-xl font-bold text-emerald-400 tabular-nums mt-0.5 block">
+                    {overviewStats.totalRevenue.toLocaleString()} ج.م
+                  </span>
+                </div>
+              </div>
+
               <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
-                      <Radio className="w-5 h-5 animate-pulse" />
+                      <Radio className="w-5 h-5" />
                     </div>
                     <div>
                       <h2 className="text-sm font-bold text-white">متابعة وتحديث الطلبات مباشرة</h2>
@@ -1095,7 +1291,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="text"
                       value={orderSearchQuery}
                       onChange={(e) => setOrderSearchQuery(e.target.value)}
-                      placeholder="ابحث برقم الطلب أو الهاتف أو الاسم..."
+                      placeholder="ابحث برقم الطلب أو البريد أو الهاتف أو الاسم..."
                       className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-[#707070] outline-none"
                     />
                   </div>
@@ -1183,8 +1379,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-bold text-red-400 font-mono">
-                                #{ord.orderNumber || ord.id}
+                                {cleanInvoiceDisplay(ord)}
                               </span>
+                              {ord.deliveryCode && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(String(ord.deliveryCode));
+                                    showToast(`تم نسخ شفرة التوصيل: ${ord.deliveryCode}`, 'success');
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[10.5px] font-mono font-extrabold px-2 py-0.5 rounded-md bg-[#D92B2B]/15 text-red-200 border border-red-500/35 hover:bg-[#D92B2B] hover:text-white transition-colors cursor-pointer"
+                                  title="اضغط لنسخ شفرة الدليفري"
+                                >
+                                  <KeyRound className="w-3 h-3" />
+                                  <span dir="ltr">{ord.deliveryCode}</span>
+                                </button>
+                              )}
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#23252C] text-[#E0E0E0] border border-white/[0.08]">
                                 {ord.orderType === 'pickup' ? 'استلام من المطعم' : 'توصيل'}
                               </span>
@@ -1237,8 +1447,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ) : (
                               <MapPin className="w-3.5 h-3.5 text-red-400 shrink-0" />
                             )}
-                            <span className="truncate">{ord.address}</span>
+                            <span className="truncate">
+                              {ord.address}
+                              {ord.floorApartment && ord.floorApartment !== '***'
+                                ? ` (${ord.floorApartment})`
+                                : ''}
+                            </span>
                           </div>
+                          {ord.userEmail && (
+                            <div className="sm:col-span-2 flex items-center gap-1.5 pt-1 border-t border-white/[0.05] text-[#BDBDBD]">
+                              <Mail className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                              <span dir="ltr" className="font-mono text-[11px] truncate">
+                                {ord.userEmail}
+                              </span>
+                            </div>
+                          )}
+                          {ord.orderType !== 'pickup' && (
+                            <div className="sm:col-span-2 flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/[0.05]">
+                              <a
+                                href={
+                                  typeof ord.location?.lat === 'number' &&
+                                  typeof ord.location?.lng === 'number'
+                                    ? buildGoogleMapsDirectionsUrl(
+                                        ord.location.lat,
+                                        ord.location.lng
+                                      )
+                                    : buildGoogleMapsTextQueryUrl(ord.address || 'ديروط أسيوط')
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#D92B2B]/15 hover:bg-[#D92B2B] text-red-200 hover:text-white border border-red-500/35 text-[11px] font-bold transition-colors"
+                              >
+                                <Navigation className="w-3 h-3" />
+                                <span>
+                                  {typeof ord.location?.lat === 'number'
+                                    ? 'فتح موقع GPS في خرائط جوجل'
+                                    : 'بحث بالعنوان في خرائط جوجل'}
+                                </span>
+                              </a>
+                              {ord.deliveryCode && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const link = buildDeliveryPortalUrl(
+                                      cleanInvoiceDisplay(ord),
+                                      ord.deliveryCode
+                                    );
+                                    navigator.clipboard.writeText(link);
+                                    showToast(
+                                      'تم نسخ رابط وكود المندوب المباشر لإرساله للدليفري',
+                                      'success'
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#23252C] hover:bg-[#2E313A] text-white border border-white/10 text-[11px] font-bold transition-colors cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3 text-emerald-400" />
+                                  <span>نسخ رابط الدليفري</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {ord.notes && (
@@ -1270,8 +1538,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       صورة إيصال التحويل المرفقة
                                     </span>
                                     {transferRef && (
-                                      <span className="text-[11px] text-[#BDBDBD] font-mono block truncate" dir="ltr">
-                                        مرجع: {transferRef}
+                                      <span className="text-[11px] text-[#E5E5E5] font-mono block truncate" dir="ltr">
+                                        رقم المحفظة / التحويل: {transferRef}
                                       </span>
                                     )}
                                   </div>
@@ -1288,8 +1556,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <div className="flex items-center gap-2 text-[11px] text-[#BDBDBD]">
                                 <CreditCard className="w-4 h-4 text-red-400 shrink-0" />
                                 <span>
-                                  تحويل بنكي / فيزا خارجي{' '}
-                                  {transferRef ? `(مرجع: ${transferRef})` : ''}
+                                  فيزا / محفظة إلكترونية{' '}
+                                  {transferRef ? `(رقم المحفظة / التحويل: ${transferRef})` : ''}
                                 </span>
                               </div>
                             )}
@@ -1380,6 +1648,177 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </button>
                             );
                           })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================= TAB 2.5: DELIVERY LOCATIONS & MAP ================= */}
+          {activeTab === 'delivery_map' && (
+            <div className="space-y-4 max-w-6xl">
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#D92B2B]/15 text-red-400 border border-red-500/35 flex items-center justify-center">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-white">
+                      خريطة مواقع الطلبات وأكواد الدليفري المباشرة
+                    </h2>
+                    <p className="text-[11px] text-[#BDBDBD]">
+                      اضغط على أي دبوس على الخريطة أو استخدم الشفرة السرية لفتح الموقع للمندوب فوراً
+                    </p>
+                  </div>
+                </div>
+
+                {onNavigateDelivery && (
+                  <button
+                    type="button"
+                    onClick={onNavigateDelivery}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                  >
+                    <Truck className="w-4 h-4" />
+                    <span>فتح بوابة مناديب الدليفري</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Interactive Multi-Pin Overview Map */}
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-3">
+                <div className="w-full h-64 sm:h-80 rounded-xl overflow-hidden bg-[#111113] border border-white/10">
+                  <APIProvider
+                    apiKey={ADMIN_MAPS_API_KEY}
+                    language="ar"
+                    region="EG"
+                    libraries={['marker']}
+                  >
+                    <AdminOrdersMapInner
+                      deliveryOrders={deliveryOrdersList}
+                      selectedOrderId={selectedMapOrderId}
+                      onSelectOrder={setSelectedMapOrderId}
+                    />
+                  </APIProvider>
+                </div>
+              </div>
+
+              {deliveryOrdersList.length === 0 ? (
+                <div className="text-center py-12 bg-[#1B1C20] rounded-2xl border border-white/[0.08]">
+                  <MapPin className="w-10 h-10 text-[#606060] mx-auto mb-2" />
+                  <p className="text-sm font-bold text-white">لا توجد طلبات توصيل حالياً</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {deliveryOrdersList.map((ord) => {
+                    const invNum = cleanInvoiceDisplay(ord);
+                    const hasGps =
+                      typeof ord?.location?.lat === 'number' &&
+                      typeof ord?.location?.lng === 'number';
+                    const mapsHref = hasGps
+                      ? buildGoogleMapsDirectionsUrl(ord.location.lat, ord.location.lng)
+                      : buildGoogleMapsTextQueryUrl(ord.address || 'ديروط أسيوط');
+                    const isFocused = selectedMapOrderId === ord.id;
+
+                    return (
+                      <div
+                        key={ord.id}
+                        onClick={() => hasGps && setSelectedMapOrderId(ord.id)}
+                        className={`bg-[#1B1C20] border rounded-2xl p-4 space-y-3 transition-colors ${
+                          isFocused
+                            ? 'border-emerald-500/60'
+                            : 'border-white/[0.08] hover:border-white/20'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-extrabold text-red-400 font-mono">
+                                {invNum}
+                              </span>
+                              {ord.deliveryCode && (
+                                <span
+                                  dir="ltr"
+                                  className="inline-flex items-center gap-1 text-[11px] font-mono font-extrabold px-2 py-0.5 rounded-md bg-[#23252C] text-white border border-red-500/35"
+                                >
+                                  <KeyRound className="w-3 h-3 text-red-400" />
+                                  <span>{ord.deliveryCode}</span>
+                                </span>
+                              )}
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                  hasGps
+                                    ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/35'
+                                    : 'bg-[#23252C] text-[#BDBDBD] border-white/10'
+                                }`}
+                              >
+                                {hasGps ? 'GPS دقيق' : 'عنوان نصي'}
+                              </span>
+                            </div>
+                            <h4 className="text-sm font-bold text-white mt-1.5">
+                              {ord.customerName}
+                            </h4>
+                          </div>
+                          <span className="text-sm font-extrabold text-emerald-400 shrink-0">
+                            {ord.grandTotal} ج.م
+                          </span>
+                        </div>
+
+                        <div className="bg-[#16171B] rounded-xl p-3 border border-white/[0.06] space-y-1.5 text-xs">
+                          <div className="flex items-start gap-1.5 text-[#E0E0E0]">
+                            <MapPin className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
+                            <span className="leading-relaxed">
+                              {ord.address}
+                              {ord.floorApartment && ord.floorApartment !== '***'
+                                ? ` (${ord.floorApartment})`
+                                : ''}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-[#BDBDBD]">
+                            <span dir="ltr" className="font-mono">
+                              {ord.phone}
+                            </span>
+                            {hasGps && (
+                              <span dir="ltr" className="font-mono text-emerald-400">
+                                {ord.location.lat.toFixed(5)}, {ord.location.lng.toFixed(5)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={mapsHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>فتح في خرائط جوجل</span>
+                            <ExternalLink className="w-3 h-3 opacity-80" />
+                          </a>
+
+                          {ord.deliveryCode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const url = buildDeliveryPortalUrl(invNum, ord.deliveryCode);
+                                navigator.clipboard.writeText(url);
+                                showToast(
+                                  `تم نسخ رابط التوصيل المباشر (${ord.deliveryCode})`,
+                                  'success'
+                                );
+                              }}
+                              className="py-2 px-3 rounded-xl bg-[#23252C] hover:bg-[#2E313A] text-white border border-white/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>نسخ رابط الدليفري</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2307,7 +2746,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#E0E0E0] mb-1">خصم القسم (%)</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#E0E0E0]">خصم القسم (%)</label>
+                    <button
+                      type="button"
+                      onClick={() => setCatForm((p) => ({ ...p, discountPercent: 0 }))}
+                      className="text-[10px] font-bold text-red-400 hover:underline cursor-pointer"
+                    >
+                      بدون خصم (0%)
+                    </button>
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -2319,7 +2767,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         discountPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
                       }))
                     }
-                    className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3 py-2 text-sm text-white outline-none"
+                    onBlur={() =>
+                      setCatForm((p) => ({
+                        ...p,
+                        discountPercent:
+                          Number(p.discountPercent) === 1
+                            ? 0
+                            : Math.max(0, Math.min(90, Math.round(Number(p.discountPercent) || 0))),
+                      }))
+                    }
+                    className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2 text-sm text-white outline-none"
                   />
                 </div>
               </div>
@@ -2479,14 +2936,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <label className="block text-xs font-bold text-[#E0E0E0] mb-1">نسبة الخصم % *</label>
                   <input
                     type="number"
-                    min="1"
+                    min="2"
                     max="90"
                     required
                     value={offerForm.discountPercent}
                     onChange={(e) =>
                       setOfferForm((p) => ({
                         ...p,
-                        discountPercent: Math.max(1, Math.min(90, Number(e.target.value) || 10)),
+                        discountPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    onBlur={() =>
+                      setOfferForm((p) => ({
+                        ...p,
+                        discountPercent: Math.max(
+                          2,
+                          Math.min(90, Math.round(Number(p.discountPercent) || 10))
+                        ),
                       }))
                     }
                     className="w-full bg-[#111113] border border-white/[0.1] rounded-xl px-3 py-2 text-sm text-white font-bold outline-none"
@@ -2635,7 +3101,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div>
                 <h3 className="text-sm font-bold text-white">
-                  معاينة إيصال التحويل البنكي #{previewReceiptOrder.orderNumber || previewReceiptOrder.id}
+                  معاينة إيصال التحويل {cleanInvoiceDisplay(previewReceiptOrder)}
                 </h3>
                 <p className="text-[11px] text-[#BDBDBD]">
                   {previewReceiptOrder.customerName} • الإجمالي: {previewReceiptOrder.grandTotal} ج.م
@@ -2717,7 +3183,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p className="text-xs text-[#BDBDBD] leading-relaxed">
               طلب رقم{' '}
               <span className="font-mono font-bold text-white">
-                #{rejectingOrderTarget.orderNumber || rejectingOrderTarget.id}
+                {cleanInvoiceDisplay(rejectingOrderTarget)}
               </span>{' '}
               باسم <span className="font-bold text-white">{rejectingOrderTarget.customerName}</span>.
               سيظهر سبب الرفض للعميل فوراً في شاشة التتبع.

@@ -25,19 +25,42 @@ function isFirestoreAdminSignedIn(): boolean {
   return Boolean(u && u.emailVerified && u.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 }
 
+const CATEGORY_DISCOUNT_EPOCH = '2026-12-19T18:00:00.000Z';
+
 function normalizeCategoriesFromFirestore(list: Category[]): Category[] {
   const defaultMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c]));
   return list
     .filter((c) => c.id !== 'all')
     .map((c) => {
       const def = defaultMap.get(c.id);
-      if (c.id === 'shawarma-meals' && (!c.image || c.image === '/images/categories/syrian.jpeg')) {
-        return { ...c, image: def?.image || '/assets/aistudio/Unknown-13_180cecda.webp' };
+      const updatedAtStr = typeof (c as any).updatedAt === 'string' ? (c as any).updatedAt : '';
+      const isBeforeEpoch = !updatedAtStr || updatedAtStr < CATEGORY_DISCOUNT_EPOCH;
+      const rawDiscount = Number(c.discountPercent ?? 0);
+      const resolvedDiscount = isBeforeEpoch
+        ? def?.discountPercent ?? 0
+        : rawDiscount === 1
+        ? 0
+        : Math.max(0, Math.min(90, rawDiscount));
+
+      const base: Category = {
+        ...c,
+        discountPercent: resolvedDiscount,
+      };
+
+      if (
+        c.id === 'drinks' &&
+        (!c.image || c.image.includes('/dishes/drink_cola') || c.image.includes('/images/categories/'))
+      ) {
+        return {
+          ...base,
+          image: def?.image || '/dishes/drinks_category.webp',
+          icon: def?.icon || '/dishes/drinks_category.webp',
+        };
       }
-      if (c.id === 'shawarma-weight' && (!c.image || c.image === '/images/categories/syrian.jpeg')) {
-        return { ...c, image: def?.image || '/assets/aistudio/Unknown-12_694dfbcf.webp' };
+      if (c.image && c.image.startsWith('/images/categories/') && def?.image) {
+        return { ...base, image: def.image, icon: def.icon };
       }
-      return c;
+      return base;
     });
 }
 
@@ -189,7 +212,7 @@ export async function saveOfferToFirestore(offer: Offer): Promise<void> {
         id: offer.id,
         title: offer.title.trim(),
         description: (offer.description || '').trim(),
-        discountPercent: Math.max(1, Math.min(90, Number(offer.discountPercent) || 10)),
+        discountPercent: Math.max(2, Math.min(90, Number(offer.discountPercent) || 10)),
         startDate: offer.startDate || '',
         endDate: offer.endDate || '',
         active: Boolean(offer.active),

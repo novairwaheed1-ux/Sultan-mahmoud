@@ -8,8 +8,8 @@ import { HERO_BANNER_IMAGES } from '../data/storeDefaults';
 interface CategoryStripProps {
   categories: Category[];
   offers: Offer[];
-  activeCategory: string;
-  onSelectCategory: (categoryId: string) => void;
+  activeCategory: string | null;
+  onSelectCategory: (categoryId: string | null) => void;
 }
 
 export default function CategoryStrip({
@@ -25,7 +25,8 @@ export default function CategoryStrip({
     .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
 
   const getCategoryDiscount = (cat: Category): number => {
-    let best = Number(cat.discountPercent || 0);
+    const rawCat = Number(cat.discountPercent || 0);
+    let best = rawCat <= 1 ? 0 : rawCat;
     for (const offer of offers) {
       if (!isOfferCurrentlyValid(offer)) continue;
       if (
@@ -36,7 +37,7 @@ export default function CategoryStrip({
         best = offer.discountPercent;
       }
     }
-    return best;
+    return best <= 1 ? 0 : best;
   };
 
   const scrollStrip = (direction: 'prev' | 'next') => {
@@ -68,26 +69,22 @@ export default function CategoryStrip({
           </div>
 
           <div className="hidden md:flex items-center gap-2">
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
               onClick={() => scrollStrip('prev')}
               aria-label="التمرير لليمين"
               className="w-9 h-9 rounded-lg bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
-            </motion.button>
-            <motion.button
+            </button>
+            <button
               type="button"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
               onClick={() => scrollStrip('next')}
               aria-label="التمرير لليسار"
               className="w-9 h-9 rounded-lg bg-[#23252C] hover:bg-[#2C2E36] border border-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
-            </motion.button>
+            </button>
           </div>
         </div>
 
@@ -99,23 +96,22 @@ export default function CategoryStrip({
           {visibleCategories.map((cat, idx) => {
             const isActive = activeCategory === cat.id;
             const discount = getCategoryDiscount(cat);
-            const imgSrc = cat.image || cat.icon || HERO_BANNER_IMAGES.shawarma;
+            const imgSrc = cat.image || cat.icon || HERO_BANNER_IMAGES.broastedOffer;
 
             return (
               <motion.button
                 key={cat.id}
                 type="button"
-                initial={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 10 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 'some' }}
-                whileHover={{ y: -4 }}
-                whileTap={{ scale: 0.97 }}
+                whileHover={{ y: -2 }}
                 transition={{
                   duration: 0.25,
-                  delay: Math.min(idx, 8) * 0.03,
-                  ease: [0.16, 1, 0.3, 1],
+                  delay: Math.min(idx, 6) * 0.02,
+                  ease: 'easeOut',
                 }}
-                onClick={() => onSelectCategory(cat.id)}
+                onClick={() => onSelectCategory(isActive ? null : cat.id)}
                 className={`snap-start shrink-0 w-[172px] sm:w-[196px] rounded-2xl border overflow-hidden relative flex flex-col text-right transition-colors group cursor-pointer ${
                   isActive
                     ? 'border-[#D92B2B] ring-2 ring-[#D92B2B]/40 bg-[#1B1C20]'

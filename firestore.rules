@@ -123,10 +123,10 @@ service cloud.firestore {
     }
 
     function isValidOrderPayload(data) {
-      return data.keys().hasAll(['orderNumber', 'customerName', 'phone', 'address', 'items', 'grandTotal', 'status'])
+      return data.keys().hasAll(['orderNumber', 'userId', 'customerName', 'phone', 'address', 'items', 'grandTotal', 'status'])
         && data.keys().hasOnly([
-          'orderNumber', 'numericOrderNumber', 'userId', 'orderType',
-          'customerName', 'phone', 'address', 'floorApartment', 'notes',
+          'orderNumber', 'numericOrderNumber', 'deliveryCode', 'userId', 'orderType',
+          'customerName', 'phone', 'address', 'floorApartment', 'notes', 'location',
           'items', 'itemsCount', 'subtotal', 'discountTotal', 'appliedOfferTitle',
           'deliveryFee', 'grandTotal', 'status', 'statusHistory',
           'paymentMethod', 'paymentStatus', 'paymentRejectionReason', 'paymentDetails', 'transactionId',
@@ -135,16 +135,30 @@ service cloud.firestore {
           'createdAtServer', 'clientTimestamp', 'branch', 'updatedAtIso', 'updatedAtServer'
         ])
         && data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 60
+        && (!('deliveryCode' in data) || data.deliveryCode == null || (data.deliveryCode is string && data.deliveryCode.size() <= 24))
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
         && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 160
         && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 40
         && data.address is string && data.address.size() > 0 && data.address.size() <= 400
+        && (!('location' in data) || data.location == null || data.location is map)
         && data.items is list && data.items.size() > 0 && data.items.size() <= 80
         && data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 1000000
         && data.status in ['received', 'preparing', 'on_the_way', 'delivered', 'cancelled']
         && (!('orderType' in data) || data.orderType in ['delivery', 'pickup'])
+        && (!('floorApartment' in data) || data.floorApartment == null || (data.floorApartment is string && data.floorApartment.size() <= 120))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 350))
+        && (!('userEmail' in data) || data.userEmail == null || (data.userEmail is string && data.userEmail.size() <= 160))
+        && (!('appliedOfferTitle' in data) || data.appliedOfferTitle == null || (data.appliedOfferTitle is string && data.appliedOfferTitle.size() <= 160))
+        && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 120))
         && (!('paymentStatus' in data) || data.paymentStatus in ['paid', 'pending_verification', 'pending', 'cash_on_delivery', 'rejected'])
         && (!('paymentRejectionReason' in data) || data.paymentRejectionReason == null || (data.paymentRejectionReason is string && data.paymentRejectionReason.size() <= 350))
-        && (!('userId' in data) || data.userId == null || (data.userId is string && data.userId.size() <= 128))
+        && (!('transactionId' in data) || data.transactionId == null || (data.transactionId is string && data.transactionId.size() <= 120))
+        && (!('encryptionAlg' in data) || (data.encryptionAlg is string && data.encryptionAlg.size() <= 40))
+        && (!('integrityHash' in data) || data.integrityHash == null || (data.integrityHash is string && data.integrityHash.size() <= 128))
+        && (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64))
+        && (!('formattedDate' in data) || (data.formattedDate is string && data.formattedDate.size() <= 120))
+        && (!('branch' in data) || (data.branch is string && data.branch.size() <= 120))
+        && (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 64))
         && (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 20));
     }
 
@@ -176,6 +190,9 @@ service cloud.firestore {
         && (!('name' in data) || (data.name is string && data.name.size() <= 120))
         && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160))
         && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40))
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 60))
+        && (!('encryptionAlg' in data) || (data.encryptionAlg is string && data.encryptionAlg.size() <= 40))
+        && (!('lastLogin' in data) || (data.lastLogin is string && data.lastLogin.size() <= 64))
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -218,23 +235,25 @@ service cloud.firestore {
       allow delete: if isValidId(settingId) && isAdmin();
     }
 
-    // Orders collection (owner/guest masked PII + strict Admin access)
+    // Orders collection (strict verified Google owner + Admin only, no anonymous/guest orders)
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (
         isAdmin() ||
-        (isSignedIn() && existing().userId == request.auth.uid) ||
-        existing().userId == null
+        (isVerifiedUser() && existing().userId == request.auth.uid)
       );
-      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
       allow create: if isValidId(orderId)
+        && isVerifiedUser()
         && isValidOrderPayload(incoming())
-        && (incoming().userId == null || (isSignedIn() && incoming().userId == request.auth.uid));
+        && incoming().userId == request.auth.uid;
       allow update: if isValidId(orderId)
         && isValidOrderPayload(incoming())
         && (
           isAdmin() ||
           (
-            ((isSignedIn() && existing().userId == request.auth.uid) || existing().userId == null)
+            isVerifiedUser()
+            && existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
             && existing().status != 'delivered'
             && existing().status != 'cancelled'
             && incoming().grandTotal == existing().grandTotal

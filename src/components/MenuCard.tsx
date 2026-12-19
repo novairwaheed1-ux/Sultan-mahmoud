@@ -19,19 +19,19 @@ export interface MenuCardProps {
 }
 
 const CATEGORY_FALLBACKS: Record<string, string> = {
-  'grilled-chicken': '/dishes/grill_chicken.webp',
-  broasted: '/dishes/meal_crispy.webp',
-  'shawarma-meals': '/dishes/sand_shawarma.webp',
-  'shawarma-sandwiches': '/dishes/sand_shawarma.webp',
-  fatta: '/dishes/dish_fatta.webp',
-  'shawarma-weight': '/dishes/dish_tagine.webp',
-  'western-sandwiches': '/dishes/sand_zinger.webp',
-  'western-meals': '/dishes/meal_crispy.webp',
-  grill: '/dishes/grill_mix.webp',
-  crepe: '/dishes/crepe_strips.webp',
-  fateela: '/dishes/sand_burger.webp',
-  appetizers: '/dishes/sand_fries.webp',
-  drinks: '/dishes/drink_cola.webp',
+  'grilled-chicken': '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp',
+  broasted: '/assets/aistudio/image_0c34e7411984_6f1359f7.webp',
+  'shawarma-meals': '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-2_12c6af07.webp',
+  'shawarma-sandwiches': '/assets/aistudio/image_f667d057fabf_ac72f1ff.webp',
+  fatta: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-4_7d3dc31c.webp',
+  'shawarma-weight': '/assets/aistudio/image_0f3b9f5779c9_ec5a762d.webp',
+  'western-sandwiches': '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-7_b082290f.webp',
+  'western-meals': '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-6_726dbe61.webp',
+  grill: '/assets/aistudio/image_e53b0404640d_dd517d3b.webp',
+  crepe: '/assets/aistudio/Unknown-14_70521bd2.webp',
+  fateela: '/assets/aistudio/Unknown-24_58cf0b45.webp',
+  appetizers: '/assets/aistudio/image_8f1c97db7d36_e6e678c8.webp',
+  drinks: '/dishes/drinks_category.webp',
 };
 
 const MenuCardComponent: React.FC<MenuCardProps> = ({
@@ -47,7 +47,9 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
 }) => {
   const pricing = getEffectiveItemPricing(item, item.defaultPrice, categories, offers);
   const isUnavailable = item.available === false;
-  const fallback = CATEGORY_FALLBACKS[item.category] || '/dishes/grill_chicken.webp';
+  const fallback =
+    CATEGORY_FALLBACKS[item.category] ||
+    '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp';
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const imgEl = e.currentTarget.querySelector('img');
@@ -65,55 +67,58 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
 
   return (
     <motion.div
-      initial={index < 12 ? { opacity: 0, y: 16 } : false}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={index < 12 ? { opacity: 0, y: 18, scale: 0.97 } : false}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
       viewport={{ once: true, amount: 'some' }}
-      whileHover={{ y: -4 }}
+      whileHover={{ y: -2 }}
       whileTap={{ scale: 0.985 }}
       transition={{
-        duration: 0.28,
-        delay: index < 12 ? Math.min(index, 8) * 0.025 : 0,
+        duration: 0.25,
+        delay: index < 12 ? Math.min(index, 8) * 0.02 : 0,
         ease: [0.16, 1, 0.3, 1],
       }}
       onClick={handleClick}
       className="menu-card menu-card-wrapper w-full select-none cursor-pointer group will-change-transform"
       dir="rtl"
     >
-      <div className="relative h-full bg-[#1B1C20] group-hover:bg-[#23252C] transition-colors duration-200 ease-out rounded-2xl border border-white/[0.08] group-hover:border-white/15 shadow-lg shadow-black/35 p-3.5 sm:p-4 flex flex-col justify-between">
-        {/* Top Row: Discount Badge + Favorite Button */}
-        <div className="relative w-full aspect-[4/3] rounded-xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.05] p-3 flex items-center justify-center overflow-visible">
+      <div className="relative h-full bg-[#1B1C20] group-hover:bg-[#23252C] transition-colors duration-200 ease-out rounded-2xl border border-white/[0.08] group-hover:border-red-500/35 shadow-lg shadow-black/35 p-2.5 sm:p-4 flex flex-col justify-between overflow-hidden">
+        {/* Top Row: Discount Badge + Favorite Button + Food Showcase */}
+        <div
+          className="relative w-full aspect-[4/3] rounded-xl bg-[radial-gradient(circle_at_center,_#252730_0%,_#17181D_75%,_#131419_100%)] border border-white/[0.05] flex items-center justify-center overflow-hidden p-0"
+        >
           {pricing.discountPercent > 0 && !isUnavailable && (
-            <span className="absolute top-2.5 right-2.5 z-20 bg-[#D92B2B] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow tabular-nums">
+            <span className="absolute top-2 right-2 z-20 bg-[#D92B2B] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow tabular-nums">
               -{pricing.discountPercent}%
             </span>
           )}
 
           {isUnavailable && (
-            <span className="absolute top-2.5 right-2.5 z-20 bg-neutral-800/95 border border-white/15 text-[#D4D4D4] text-[10px] font-bold px-2 py-0.5 rounded-md">
+            <span className="absolute top-2 right-2 z-20 bg-neutral-800/95 border border-white/15 text-[#D4D4D4] text-[10px] font-bold px-2 py-0.5 rounded-md">
               غير متوفر حالياً
             </span>
           )}
 
           {onToggleFavorite && (
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.82 }}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleFavorite(item.id);
               }}
               aria-label={isFavorite ? `إزالة ${item.name} من المفضلة` : `إضافة ${item.name} للمفضلة`}
-              className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-lg bg-[#111113]/80 hover:bg-[#111113] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
+              className="absolute top-1.5 left-1.5 z-20 w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-[#111113]/80 hover:bg-[#111113] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
             >
               <Heart
                 className={`w-4 h-4 transition-colors ${
                   isFavorite ? 'text-[#D92B2B] fill-[#D92B2B]' : 'text-[#BDBDBD] hover:text-white'
                 }`}
               />
-            </button>
+            </motion.button>
           )}
 
           <div
-            className={`w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center group-hover:scale-[1.1] group-hover:-translate-y-1 transition-transform duration-150 ease-out drop-shadow-[0_14px_22px_rgba(0,0,0,0.6)] ${
+            className={`w-full h-full flex items-center justify-center group-hover:scale-[1.03] transition-transform duration-300 ease-out ${
               isSpinning ? 'animate-spin' : ''
             } ${isUnavailable ? 'opacity-45 grayscale' : ''}`}
           >
@@ -122,7 +127,7 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
               alt={item.name}
               fallbackSrc={fallback}
               priority={index < 4}
-              className="w-full h-full object-contain object-center select-none pointer-events-none"
+              className="w-full h-full select-none pointer-events-none"
             />
           </div>
         </div>
@@ -130,47 +135,49 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
         {/* Straight thin crimson line directly below the product image */}
         <div
           aria-hidden="true"
-          className="w-24 sm:w-28 h-[2px] bg-[#D92B2B] rounded-full mx-auto mt-2.5 mb-1.5 scale-x-0 opacity-0 group-hover:scale-x-100 group-hover:opacity-100 transition-all duration-150 ease-out origin-center"
+          className="w-20 sm:w-28 h-[2px] bg-[#D92B2B] rounded-full mx-auto mt-2 mb-1 scale-x-0 opacity-0 group-hover:scale-x-100 group-hover:opacity-100 transition-all duration-200 ease-out origin-center"
         />
 
         {/* Title and Description */}
         <div className="w-full text-right my-1 flex-1">
-          <h3 className="font-bold text-white text-sm sm:text-[15px] line-clamp-1 leading-snug group-hover:text-red-300 transition-colors">
+          <h3 className="font-bold text-white text-[13px] sm:text-[15px] line-clamp-1 leading-snug group-hover:text-red-300 transition-colors">
             {item.name}
           </h3>
-          <p className="text-[11.5px] sm:text-xs text-[#BDBDBD] line-clamp-2 font-normal mt-1 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-[#BDBDBD] line-clamp-2 font-normal mt-0.5 sm:mt-1 leading-relaxed">
             {item.description}
           </p>
         </div>
 
         {/* Price & Add to Cart Button */}
-        <div className="w-full flex items-center justify-between pt-3 border-t border-white/[0.08] mt-2">
+        <div className="w-full flex items-center justify-between pt-2.5 sm:pt-3 border-t border-white/[0.08] mt-1.5 sm:mt-2">
           <div className="flex flex-col text-right tabular-nums">
             <div className="flex items-baseline gap-1">
-              <span className="text-lg sm:text-xl font-bold text-white tracking-tight">
+              <span className="text-base sm:text-xl font-bold text-white tracking-tight">
                 {pricing.finalPrice}
               </span>
-              <span className="text-xs text-[#BDBDBD] font-semibold">ج.م</span>
+              <span className="text-[11px] sm:text-xs text-[#BDBDBD] font-semibold">ج.م</span>
             </div>
             {pricing.discountPercent > 0 && (
-              <span className="text-[11px] text-[#8C8C8C] line-through -mt-0.5 font-medium">
+              <span className="text-[10.5px] sm:text-[11px] text-[#8C8C8C] line-through -mt-0.5 font-medium">
                 {pricing.originalPrice} ج.م
               </span>
             )}
           </div>
 
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.92 }}
             disabled={isUnavailable}
             onClick={(e) => {
               e.stopPropagation();
               if (!isUnavailable) onAdd(e);
             }}
             aria-label={`إضافة ${item.name} إلى السلة`}
-            className="w-10 h-10 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-500 disabled:cursor-not-allowed active:scale-90 text-white font-bold flex items-center justify-center shadow-md shadow-red-950/35 transition-all cursor-pointer"
+            className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:bg-neutral-800 disabled:text-neutral-500 disabled:cursor-not-allowed text-white font-bold flex items-center justify-center shadow-md shadow-red-950/35 transition-colors cursor-pointer"
           >
             <Plus className="w-5 h-5 stroke-[2.5]" />
-          </button>
+          </motion.button>
         </div>
       </div>
     </motion.div>

@@ -91,9 +91,14 @@
         "numericOrderNumber": { "type": "number" },
         "userId": { "type": "string" },
         "orderType": { "type": "string", "enum": ["delivery", "pickup"] },
-        "customerName": { "type": "string" },
-        "phone": { "type": "string" },
-        "address": { "type": "string" },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 400 },
+        "floorApartment": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 350 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "deliveryCode": { "type": "string", "maxLength": 24 },
+        "location": { "type": "object" },
         "items": { "type": "array" },
         "itemsCount": { "type": "number" },
         "subtotal": { "type": "number" },
@@ -104,7 +109,7 @@
           "type": "string",
           "enum": ["received", "preparing", "on_the_way", "delivered", "cancelled"]
         },
-        "paymentMethod": { "type": "string" },
+        "paymentMethod": { "type": "string", "maxLength": 120 },
         "paymentStatus": {
           "type": "string",
           "enum": ["paid", "pending_verification", "pending", "cash_on_delivery", "rejected"]
@@ -112,9 +117,9 @@
         "paymentRejectionReason": { "type": "string", "maxLength": 350 },
         "paymentDetails": { "type": "object" },
         "clientTimestamp": { "type": "number" },
-        "createdAtIso": { "type": "string" }
+        "createdAtIso": { "type": "string", "maxLength": 64 }
       },
-      "required": ["orderNumber", "customerName", "phone", "address", "items", "grandTotal", "status"]
+      "required": ["orderNumber", "userId", "customerName", "phone", "address", "items", "grandTotal", "status"]
     },
     "Review": {
       "title": "Review",

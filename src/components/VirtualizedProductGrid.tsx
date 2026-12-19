@@ -74,7 +74,7 @@ export const VirtualizedProductGrid: React.FC<VirtualizedProductGridProps> = Rea
 
     return (
       <div className="w-full">
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-5">
           {visibleItems.map((item, idx) => (
             <MenuCard
               key={`${categoryKey}-${item.id}`}

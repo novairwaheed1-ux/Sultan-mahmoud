@@ -4,11 +4,9 @@ export const ADMIN_EMAIL = 'novairwaheed1@gmail.com';
 export const DEFAULT_DELIVERY_FEE = 15;
 
 export const HERO_BANNER_IMAGES = {
-  shawarma: '/images/hero/hero_shawarma_crimson_1797525872732.jpg',
-  roastedChicken: '/images/hero/hero_roasted_chicken_crimson_1797525871964.jpg',
-  broasted: '/images/hero/hero_broasted_crimson_1797525872878.jpg',
-  charcoalGrill: '/images/hero/hero_charcoal_grill_crimson_1797525874570.jpg',
-  fattaCrepe: '/images/hero/hero_fatta_crepe_crimson_1797525871951.jpg',
+  broastedOffer: '/assets/aistudio/961467704_2398692470957866_1778485522576757821_n_e068f35c.webp',
+  grilledChickenOffer: '/assets/aistudio/961467860_2257614698492051_6168521273548160917_n_224dfb5e.webp',
+  crepeOffer: '/assets/aistudio/938936925_4622537028063283_7038378613785931126_n_81f9b104.webp',
 } as const;
 
 export const DEFAULT_CATEGORIES: Category[] = [
@@ -20,7 +18,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
     image: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp',
     sortOrder: 1,
     visible: true,
-    discountPercent: 0,
+    discountPercent: 15,
   },
   {
     id: 'broasted',
@@ -30,7 +28,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
     image: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-5_086a51ee.webp',
     sortOrder: 2,
     visible: true,
-    discountPercent: 0,
+    discountPercent: 10,
   },
   {
     id: 'shawarma-meals',
@@ -50,7 +48,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
     image: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-3_9a77a2dd.webp',
     sortOrder: 4,
     visible: true,
-    discountPercent: 0,
+    discountPercent: 10,
   },
   {
     id: 'fatta',
@@ -70,7 +68,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
     image: '/assets/aistudio/image_e53b0404640d_dd517d3b.webp',
     sortOrder: 6,
     visible: true,
-    discountPercent: 0,
+    discountPercent: 15,
   },
   {
     id: 'western-sandwiches',
@@ -100,7 +98,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
     image: '/assets/aistudio/Unknown-14_70521bd2.webp',
     sortOrder: 9,
     visible: true,
-    discountPercent: 0,
+    discountPercent: 10,
   },
   {
     id: 'fateela',
@@ -110,7 +108,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
     image: '/assets/aistudio/Unknown-24_58cf0b45.webp',
     sortOrder: 10,
     visible: true,
-    discountPercent: 0,
+    discountPercent: 7,
   },
   {
     id: 'shawarma-weight',
@@ -136,8 +134,8 @@ export const DEFAULT_CATEGORIES: Category[] = [
     id: 'drinks',
     name: 'المشروبات',
     subtitle: 'كوكاكولا مثلجة ومياه معدنية',
-    icon: '/dishes/drink_cola.webp',
-    image: '/dishes/drink_cola.webp',
+    icon: '/dishes/drinks_category.webp',
+    image: '/dishes/drinks_category.webp',
     sortOrder: 13,
     visible: true,
     discountPercent: 0,
@@ -145,10 +143,10 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  heroTitle: 'خصم 20% على أي ساندوتش شاورما',
+  heroTitle: 'عروض السلطان محمود السوري اليومية',
   heroSubtitle:
     'استمتع بأشهى ساندوتشات الشاورما السوري والمشويات على الفحم، الفراخ الشواية، البروستد المقرمش، الكريب والوجبات الغربية الطازجة في قلب ديروط.',
-  heroImage: HERO_BANNER_IMAGES.shawarma,
+  heroImage: HERO_BANNER_IMAGES.broastedOffer,
   heroOfferEnabled: false,
   heroOfferBadgeText: 'أقسام السلطان',
   pickupTitle: 'اطلب الآن واستلم من المطعم بدون انتظار',

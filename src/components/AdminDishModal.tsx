@@ -49,7 +49,10 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
   const [isFeatured, setIsFeatured] = useState<boolean>(Boolean(dishToEdit?.isFeatured));
   const [calories, setCalories] = useState<number>(dishToEdit?.calories || 450);
   const [prepTime, setPrepTime] = useState(dishToEdit?.prepTime || '15 دقيقة');
-  const [image, setImage] = useState(dishToEdit?.image || '/dishes/grill_chicken.webp');
+  const [image, setImage] = useState(
+    dishToEdit?.image ||
+      '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp'
+  );
 
   const [sizes, setSizes] = useState<SizeOption[]>(
     dishToEdit?.sizes && dishToEdit.sizes.length > 0
@@ -82,7 +85,10 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
     setIsFeatured(Boolean(dishToEdit?.isFeatured));
     setCalories(dishToEdit?.calories || 450);
     setPrepTime(dishToEdit?.prepTime || '15 دقيقة');
-    setImage(dishToEdit?.image || '/dishes/grill_chicken.webp');
+    setImage(
+      dishToEdit?.image ||
+        '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp'
+    );
     setSizes(
       dishToEdit?.sizes && dishToEdit.sizes.length > 0
         ? dishToEdit.sizes
@@ -174,12 +180,17 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
       name: name.trim(),
       category,
       description: description.trim() || 'صنف شهي وطازج يتم إعداده بأفضل المكونات',
-      image: image || '/dishes/grill_chicken.webp',
+      image:
+        image ||
+        '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp',
       rating: dishToEdit?.rating || 4.9,
       calories: Number(calories) || 400,
       prepTime: prepTime.trim() || '15 دقيقة',
       defaultPrice: Number(defaultPrice) || 100,
-      discountPercent: Math.max(0, Math.min(90, Number(discountPercent) || 0)),
+      discountPercent: (() => {
+        const d = Math.max(0, Math.min(90, Math.round(Number(discountPercent) || 0)));
+        return d === 1 ? 0 : d;
+      })(),
       available,
       isFeatured,
       orderCount: dishToEdit?.orderCount || 0,
@@ -305,6 +316,12 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
                 max="90"
                 value={discountPercent}
                 onChange={(e) => setDiscountPercent(Math.max(0, Math.min(90, Number(e.target.value) || 0)))}
+                onBlur={() =>
+                  setDiscountPercent((prev) => {
+                    const d = Math.max(0, Math.min(90, Math.round(Number(prev) || 0)));
+                    return d === 1 ? 0 : d;
+                  })
+                }
                 className="w-16 bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-lg px-2 py-1 text-xs text-white font-bold text-center outline-none"
               />
             </div>
@@ -361,12 +378,16 @@ export const AdminDishModal: React.FC<AdminDishModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
               <div className="sm:col-span-4 flex flex-col items-center">
-                <div className="w-32 h-32 rounded-full border-2 border-white/[0.12] relative flex items-center justify-center overflow-hidden bg-[#111113]">
+                <div className="w-36 h-28 rounded-2xl border-2 border-white/[0.12] relative flex items-center justify-center overflow-hidden bg-[#111113]">
                   {image ? (
                     <img
                       src={image}
                       alt="Food preview"
-                      className="w-28 h-28 object-contain drop-shadow-[0_10px_20px_rgba(0,0,0,0.6)] select-none"
+                      className={`w-full h-full select-none ${
+                        image.includes('/dishes/drink_') || image.startsWith('data:image/png')
+                          ? 'object-contain p-2 drop-shadow-[0_10px_20px_rgba(0,0,0,0.6)]'
+                          : 'object-cover'
+                      }`}
                     />
                   ) : (
                     <span className="text-xs text-[#707070] text-center px-2">لا توجد صورة</span>
