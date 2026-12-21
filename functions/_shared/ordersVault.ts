@@ -543,15 +543,32 @@ export async function updateOrderPaymentInVaultAndFirestore(
   };
 }
 
-async function resolveVerifiedDeliveryEntry(
+export interface DeliveryAuthOptions {
+  passcodeVerified?: boolean;
+  deliveryCode?: string;
+}
+
+async function resolveAuthorizedDeliveryEntry(
   env: BackendEnv,
   encryptionKeyMaterial: string,
   orderNumber: number,
-  deliveryCode: string
-): Promise<{ entry: ServerVaultOrder; pii: Record<string, unknown>; expectedCode: string } | null> {
-  const normalizedCode = deliveryCode.trim().toUpperCase();
-  if (!Number.isFinite(orderNumber) || orderNumber <= 0 || normalizedCode.length < 4) {
-    return null;
+  authOptions: DeliveryAuthOptions
+): Promise<
+  | { status: 'ok'; entry: ServerVaultOrder; pii: Record<string, unknown>; expectedCode: string }
+  | { status: 'not_found' }
+  | { status: 'unauthorized' }
+> {
+  const passcodeVerified = Boolean(authOptions.passcodeVerified);
+  const normalizedCode =
+    typeof authOptions.deliveryCode === 'string'
+      ? authOptions.deliveryCode.trim().toUpperCase()
+      : '';
+
+  if (!Number.isFinite(orderNumber) || orderNumber <= 0) {
+    return { status: 'not_found' };
+  }
+  if (!passcodeVerified && normalizedCode.length < 4) {
+    return { status: 'unauthorized' };
   }
 
   const candidateIds = new Set<string>(localDeliveryIndex.get(orderNumber) || []);
@@ -577,24 +594,35 @@ async function resolveVerifiedDeliveryEntry(
     }
   }
 
-  // Fallback: check recent KV ids if delivery_idx missed
-  if (candidateIds.size === 0 && env.SULTAN_KV) {
+  const loadedOrders: ServerVaultOrder[] = [];
+  for (const orderId of candidateIds) {
+    const entry = await loadVaultOrder(env, orderId);
+    if (entry && entry.orderNumber === orderNumber) {
+      loadedOrders.push(entry);
+    }
+  }
+
+  // Fallback: scan recent KV ids if indexed lookup had no hits
+  if (loadedOrders.length === 0 && env.SULTAN_KV) {
     try {
       const recentIds = (await env.SULTAN_KV.get('orders:recent_ids', 'json')) as string[] | null;
       if (Array.isArray(recentIds)) {
-        for (const id of recentIds.slice(0, 60)) {
+        for (const id of recentIds.slice(0, 120)) {
+          if (candidateIds.has(id)) continue;
           const loaded = await loadVaultOrder(env, id);
           if (loaded && loaded.orderNumber === orderNumber) {
-            candidateIds.add(loaded.id);
+            loadedOrders.push(loaded);
           }
         }
       }
     } catch {}
   }
 
-  for (const orderId of candidateIds) {
-    const entry = await loadVaultOrder(env, orderId);
-    if (!entry || entry.orderNumber !== orderNumber) continue;
+  if (loadedOrders.length === 0) {
+    return { status: 'not_found' };
+  }
+
+  for (const entry of loadedOrders) {
     try {
       const pii = await decryptAES256GCM<Record<string, unknown>>(
         entry.serverEnvelope,
@@ -603,54 +631,67 @@ async function resolveVerifiedDeliveryEntry(
       const expectedCode = String(entry.deliveryCode || pii.deliveryCode || '')
         .trim()
         .toUpperCase();
-      if (!expectedCode) continue;
-      if (constantTimeEqualStrings(normalizedCode, expectedCode)) {
-        return { entry, pii, expectedCode };
+
+      if (passcodeVerified) {
+        return { status: 'ok', entry, pii, expectedCode };
+      }
+
+      if (expectedCode && constantTimeEqualStrings(normalizedCode, expectedCode)) {
+        return { status: 'ok', entry, pii, expectedCode };
       }
     } catch {}
   }
 
-  return null;
+  return { status: 'unauthorized' };
 }
 
 export async function lookupOrderForDelivery(
   env: BackendEnv,
   encryptionKeyMaterial: string,
   orderNumber: number,
-  deliveryCode: string
-): Promise<Record<string, unknown> | null> {
-  const matched = await resolveVerifiedDeliveryEntry(
+  authOptions: DeliveryAuthOptions
+): Promise<
+  | { status: 'ok'; order: Record<string, unknown> }
+  | { status: 'not_found' }
+  | { status: 'unauthorized' }
+> {
+  const matched = await resolveAuthorizedDeliveryEntry(
     env,
     encryptionKeyMaterial,
     orderNumber,
-    deliveryCode
+    authOptions
   );
-  if (!matched) return null;
+  if (matched.status !== 'ok') {
+    return { status: matched.status };
+  }
 
   const { entry, pii, expectedCode } = matched;
   return {
-    id: entry.id,
-    orderNumber: entry.orderNumber,
-    deliveryCode: expectedCode,
-    orderType: entry.orderType,
-    status: entry.status,
-    statusHistory: entry.statusHistory,
-    createdAt: entry.createdAtIso,
-    formattedDate: entry.formattedDate,
-    customerName: pii.customerName || '',
-    phone: pii.phone || '',
-    address: pii.address || '',
-    floorApartment: pii.floorApartment || '',
-    notes: pii.notes || '',
-    location: entry.location || pii.location || null,
-    items: entry.items,
-    itemsCount: entry.itemsCount,
-    subtotal: entry.subtotal,
-    discountTotal: entry.discountTotal,
-    deliveryFee: entry.deliveryFee,
-    grandTotal: entry.grandTotal,
-    paymentMethod: entry.paymentMethod,
-    paymentStatus: entry.paymentStatus,
+    status: 'ok',
+    order: {
+      id: entry.id,
+      orderNumber: entry.orderNumber,
+      deliveryCode: expectedCode,
+      orderType: entry.orderType,
+      status: entry.status,
+      statusHistory: entry.statusHistory,
+      createdAt: entry.createdAtIso,
+      formattedDate: entry.formattedDate,
+      customerName: pii.customerName || '',
+      phone: pii.phone || '',
+      address: pii.address || '',
+      floorApartment: pii.floorApartment || '',
+      notes: pii.notes || '',
+      location: entry.location || pii.location || null,
+      items: entry.items,
+      itemsCount: entry.itemsCount,
+      subtotal: entry.subtotal,
+      discountTotal: entry.discountTotal,
+      deliveryFee: entry.deliveryFee,
+      grandTotal: entry.grandTotal,
+      paymentMethod: entry.paymentMethod,
+      paymentStatus: entry.paymentStatus,
+    },
   };
 }
 
@@ -658,18 +699,23 @@ export async function updateDeliveryOrderStatus(
   env: BackendEnv,
   encryptionKeyMaterial: string,
   orderNumber: number,
-  deliveryCode: string,
+  authOptions: DeliveryAuthOptions,
   nextStatus: 'on_the_way' | 'delivered',
   label: string
-): Promise<{ ok: boolean; status?: VaultOrderStatus; statusHistory?: unknown[] }> {
-  const matched = await resolveVerifiedDeliveryEntry(
+): Promise<{
+  ok: boolean;
+  reason?: 'not_found' | 'unauthorized';
+  status?: VaultOrderStatus;
+  statusHistory?: unknown[];
+}> {
+  const matched = await resolveAuthorizedDeliveryEntry(
     env,
     encryptionKeyMaterial,
     orderNumber,
-    deliveryCode
+    authOptions
   );
-  if (!matched) {
-    return { ok: false };
+  if (matched.status !== 'ok') {
+    return { ok: false, reason: matched.status };
   }
 
   const { entry } = matched;

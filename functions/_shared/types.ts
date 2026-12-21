@@ -29,6 +29,7 @@ export interface BackendEnv {
   DATA_ENCRYPTION_KEY?: string;
   SESSION_SECRET?: string;
   ADMIN_PASSCODE?: string;
+  DELIVERY_PASSCODE?: string;
   ALLOWED_ORIGINS?: string;
   GOOGLE_MAPS_API_KEY?: string;
   VITE_GOOGLE_MAPS_API_KEY?: string;

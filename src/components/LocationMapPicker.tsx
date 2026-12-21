@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   APIProvider,
   Map as GoogleMap,
   AdvancedMarker,
   Pin,
   useApiLoadingStatus,
+  useMap,
   APILoadingStatus,
 } from '@vis.gl/react-google-maps';
 import {
@@ -35,6 +36,22 @@ interface LocationMapPickerProps {
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 const ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
+
+function MapCameraSync({ lat, lng }: { lat: number; lng: number }) {
+  const map = useMap();
+  const lastCenteredRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!map) return;
+    const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+    if (lastCenteredRef.current !== key) {
+      lastCenteredRef.current = key;
+      map.panTo({ lat, lng });
+    }
+  }, [map, lat, lng]);
+
+  return null;
+}
 
 function MapCanvasInner({
   lat,
@@ -84,7 +101,7 @@ function MapCanvasInner({
     <GoogleMap
       mapId="DEMO_MAP_ID"
       internalUsageAttributionIds={ATTRIBUTION_IDS}
-      center={{ lat, lng }}
+      defaultCenter={{ lat, lng }}
       defaultZoom={16}
       gestureHandling={readOnly ? 'cooperative' : 'greedy'}
       disableDefaultUI={readOnly}
@@ -101,6 +118,7 @@ function MapCanvasInner({
         }
       }}
     >
+      <MapCameraSync lat={lat} lng={lng} />
       <AdvancedMarker
         position={{ lat, lng }}
         draggable={!readOnly}
@@ -174,7 +192,9 @@ export default function LocationMapPicker({
       if (res.ok && typeof res.lat === 'number' && typeof res.lng === 'number') {
         await handlePickedCoords(res.lat, res.lng, 'gps', res.accuracy);
       } else {
-        setLocalError(res.errorMessage || 'تعذر تحديد موقعك الآن، اضغط على الخريطة لتحديد نقطتك.');
+        setLocalError(
+          res.errorMessage || 'تعذر تحديد موقعك الآن، اضغط على الخريطة لتحديد نقطتك.'
+        );
       }
     } finally {
       setIsLocating(false);

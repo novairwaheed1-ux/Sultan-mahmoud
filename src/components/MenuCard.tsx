@@ -31,7 +31,7 @@ const CATEGORY_FALLBACKS: Record<string, string> = {
   crepe: '/assets/aistudio/Unknown-14_70521bd2.webp',
   fateela: '/assets/aistudio/Unknown-24_58cf0b45.webp',
   appetizers: '/assets/aistudio/image_8f1c97db7d36_e6e678c8.webp',
-  drinks: '/dishes/drinks_category.webp',
+  drinks: '/dishes/drink_cola.webp',
 };
 
 const MenuCardComponent: React.FC<MenuCardProps> = ({
@@ -126,7 +126,7 @@ const MenuCardComponent: React.FC<MenuCardProps> = ({
               src={item.image}
               alt={item.name}
               fallbackSrc={fallback}
-              priority={index < 4}
+              priority={index < 6}
               className="w-full h-full select-none pointer-events-none"
             />
           </div>

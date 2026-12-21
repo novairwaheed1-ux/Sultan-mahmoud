@@ -69,6 +69,7 @@
         "heroImage": { "type": "string", "maxLength": 450000 },
         "heroOfferEnabled": { "type": "boolean" },
         "heroOfferBadgeText": { "type": "string" },
+        "heroSlides": { "type": "array" },
         "pickupTitle": { "type": "string" },
         "pickupDescription": { "type": "string" },
         "pickupTimeEstimate": { "type": "string" },

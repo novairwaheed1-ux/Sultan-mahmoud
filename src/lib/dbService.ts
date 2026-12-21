@@ -727,9 +727,38 @@ export function subscribeToAllOrders(
   onUpdate: (orders: any[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
+  let disposed = false;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let unsubscribeSnapshot: (() => void) | null = null;
+
+  const fetchAdminOrdersFromBackend = async (): Promise<boolean> => {
+    try {
+      const authToken = getAdminBearerToken() || (await getOptionalFirebaseToken());
+      if (!authToken) return false;
+      const res = await fetch('/api/admin/orders', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (!disposed && json?.ok && Array.isArray(json.orders)) {
+          onUpdate(json.orders);
+          return true;
+        }
+      }
+    } catch {}
+    return false;
+  };
+
+  const ensureBackendPolling = () => {
+    if (disposed || pollTimer) return;
+    pollTimer = setInterval(() => {
+      void fetchAdminOrdersFromBackend();
+    }, 12_000);
+  };
+
   try {
     const q = query(collection(db, 'orders'), orderBy('clientTimestamp', 'desc'), limit(60));
-    return onSnapshot(
+    unsubscribeSnapshot = onSnapshot(
       q,
       async (snapshot) => {
         const list: any[] = [];
@@ -737,34 +766,37 @@ export function subscribeToAllOrders(
           list.push({ id: docSnap.id, ...(docSnap.data() as any) });
         });
         const decrypted = await decryptOrderList(list, true);
-        onUpdate(decrypted);
+        if (!disposed) {
+          onUpdate(decrypted);
+        }
       },
       async (err) => {
         console.warn('All orders listener warning:', err);
-        // Attempt authenticated backend admin orders endpoint as fallback
-        try {
-          const authToken = getAdminBearerToken() || (await getOptionalFirebaseToken());
-          if (authToken) {
-            const res = await fetch('/api/admin/orders', {
-              headers: { Authorization: `Bearer ${authToken}` },
-            });
-            if (res.ok) {
-              const json = await res.json();
-              if (json?.ok && Array.isArray(json.orders)) {
-                onUpdate(json.orders);
-                return;
-              }
-            }
-          }
-        } catch {}
-        onError?.(err);
+        const ok = await fetchAdminOrdersFromBackend();
+        ensureBackendPolling();
+        if (!ok) {
+          onError?.(err);
+        }
       }
     );
   } catch (err) {
     console.warn('Could not attach all orders listener:', err);
+    void fetchAdminOrdersFromBackend();
+    ensureBackendPolling();
     onError?.(err);
-    return () => {};
   }
+
+  return () => {
+    disposed = true;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+  };
 }
 
 export async function submitReviewToFirestore(review: CustomerReview): Promise<boolean> {

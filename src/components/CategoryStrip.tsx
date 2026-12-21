@@ -123,9 +123,15 @@ export default function CategoryStrip({
                   <img
                     src={imgSrc}
                     alt={cat.name}
-                    loading="lazy"
+                    loading="eager"
                     decoding="async"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      if (!el.src.endsWith(HERO_BANNER_IMAGES.grilledChickenOffer)) {
+                        el.src = HERO_BANNER_IMAGES.grilledChickenOffer;
+                      }
+                    }}
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 select-none pointer-events-none"
                   />
 

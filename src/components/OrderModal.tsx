@@ -27,11 +27,16 @@ import {
   Edit3,
   KeyRound,
   ExternalLink,
+  Flame,
+  PackageCheck,
+  ClipboardCheck,
+  Timer,
 } from 'lucide-react';
 import type {
   CartItem,
   OrderLocation,
   OrderRecord,
+  OrderStatusHistoryEntry,
   OrderType,
   PaymentDetails,
   SiteSettings,
@@ -52,12 +57,24 @@ import {
 import { DEFAULT_DELIVERY_FEE, DEFAULT_SITE_SETTINGS } from '../data/storeDefaults';
 import { compressReceiptImage } from '../utils/imageFilter';
 
-type LiveOrderStage = 'preparing' | 'on_the_way' | 'delivered';
+type LiveOrderStage = 'received' | 'preparing' | 'on_the_way' | 'delivered' | 'cancelled';
 
 function normalizeOrderStatus(raw?: string): LiveOrderStage {
   if (raw === 'delivered') return 'delivered';
   if (raw === 'on_the_way') return 'on_the_way';
-  return 'preparing';
+  if (raw === 'preparing') return 'preparing';
+  if (raw === 'cancelled') return 'cancelled';
+  return 'received';
+}
+
+function formatArabicTime(iso?: string): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString('ar-EG', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 interface OrderModalProps {
@@ -416,12 +433,12 @@ export default function OrderModal({
       discountTotal,
       deliveryFee,
       grandTotal,
-      status: 'preparing',
+      status: 'received',
       statusHistory: [
         {
-          status: 'preparing',
+          status: 'received',
           timestamp: nowIso,
-          label: 'جاري التحضير',
+          label: 'تم استلام الطلب',
         },
       ],
       customerName: customerName.trim(),
@@ -488,7 +505,7 @@ export default function OrderModal({
       const orderRecord = buildOrderRecord(paymentLabel, pStatus, details);
       orderRecord.phone = validation.cleanedPhone;
       setActiveOrderId(orderRecord.id);
-      setLiveOrderStatus('preparing');
+      setLiveOrderStatus('received');
       setIsOrderReceived(false);
 
       await saveOrderToHistory(orderRecord);
@@ -1150,10 +1167,52 @@ export default function OrderModal({
                   const effectiveStage: LiveOrderStage = isOrderReceived
                     ? 'delivered'
                     : liveOrderStatus;
+                  const resolvedOrderType: OrderType =
+                    liveOrderSnapshot?.orderType || activeRecord?.orderType || orderType || 'delivery';
+                  const isPickupOrder = resolvedOrderType === 'pickup';
+                  const isCancelled = effectiveStage === 'cancelled';
+
                   const stageIndex =
-                    effectiveStage === 'preparing' ? 0 : effectiveStage === 'on_the_way' ? 1 : 2;
-                  const progressPercent =
-                    effectiveStage === 'preparing' ? 33 : effectiveStage === 'on_the_way' ? 67 : 100;
+                    effectiveStage === 'received'
+                      ? 0
+                      : effectiveStage === 'preparing'
+                      ? 1
+                      : effectiveStage === 'on_the_way'
+                      ? 2
+                      : effectiveStage === 'delivered'
+                      ? 3
+                      : 0;
+
+                  const progressPercent = isCancelled
+                    ? 100
+                    : effectiveStage === 'received'
+                    ? 25
+                    : effectiveStage === 'preparing'
+                    ? 55
+                    : effectiveStage === 'on_the_way'
+                    ? 85
+                    : 100;
+
+                  const statusHistory: OrderStatusHistoryEntry[] = Array.isArray(
+                    liveOrderSnapshot?.statusHistory
+                  )
+                    ? liveOrderSnapshot.statusHistory
+                    : Array.isArray(activeRecord?.statusHistory)
+                    ? activeRecord.statusHistory
+                    : [];
+
+                  const findStageTime = (target: LiveOrderStage): string | null => {
+                    const match = [...statusHistory]
+                      .reverse()
+                      .find((entry) => entry?.status === target);
+                    if (match?.timestamp) return formatArabicTime(match.timestamp);
+                    if (target === 'received') {
+                      return formatArabicTime(
+                        liveOrderSnapshot?.createdAtIso || activeRecord?.createdAt
+                      );
+                    }
+                    return null;
+                  };
 
                   const effectivePaymentStatus =
                     liveOrderSnapshot?.paymentStatus ||
@@ -1169,51 +1228,133 @@ export default function OrderModal({
                     liveOrderSnapshot?.paymentDetails?.transferReference ||
                     activeRecord?.paymentDetails?.transferReference;
 
+                  const displayDeliveryCode =
+                    liveOrderSnapshot?.deliveryCode || activeRecord?.deliveryCode || '';
+                  const displayLocation: OrderLocation | null =
+                    liveOrderSnapshot?.location || activeRecord?.location || null;
+                  const displayAddress =
+                    liveOrderSnapshot?.address ||
+                    activeRecord?.address ||
+                    displayLocation?.formattedAddress ||
+                    '';
+                  const totalQuantity = Array.isArray(displayItems)
+                    ? displayItems.reduce((s: number, it: any) => s + (Number(it.quantity) || 1), 0)
+                    : 0;
+
                   const stageMeta: Record<
                     LiveOrderStage,
-                    { title: string; subtitle: string; barClass: string }
+                    { title: string; subtitle: string; barClass: string; etaLabel: string }
                   > = {
+                    received: {
+                      title: 'تم استلام وتأكيد الطلب',
+                      subtitle: 'تم تسجيل طلبك في نظام المطعم وجاري مراجعته للبدء في التحضير',
+                      barClass: 'bg-gradient-to-l from-amber-400 to-amber-600',
+                      etaLabel: isPickupOrder ? '15 - 20 دقيقة للاستلام' : '25 - 40 دقيقة للتوصيل',
+                    },
                     preparing: {
-                      title: 'جاري التحضير',
-                      subtitle: 'طلبك الآن داخل مطبخ السلطان محمود ويتم طهيه طازجاً',
+                      title: 'جاري التجهيز والطهي بالمطبخ',
+                      subtitle: 'الشيف يجهز طلبك الآن طازجاً على الفحم مع التغليف الحراري',
                       barClass: 'bg-gradient-to-l from-red-400 to-[#D92B2B]',
+                      etaLabel: isPickupOrder ? '10 - 15 دقيقة متبقية' : '20 - 30 دقيقة متبقية',
                     },
                     on_the_way: {
-                      title: 'في الطريق',
-                      subtitle: 'مندوب التوصيل انطلق بالطلب وفي طريقه إلى عنوانك الآن',
+                      title: isPickupOrder ? 'جاهز للاستلام من المطعم' : 'المندوب في الطريق إليك',
+                      subtitle: isPickupOrder
+                        ? 'وجبتك ساخنة ومغلفة وجاهزة الآن في شباك الاستلام السريع بفرع ديروط'
+                        : 'مندوب التوصيل انطلق من الفرع ومتجه مباشرة إلى موقعك الآن',
                       barClass: 'bg-gradient-to-l from-sky-400 to-sky-600',
+                      etaLabel: isPickupOrder ? 'جاهز الآن للاستلام' : 'خلال دقائق قليلة',
                     },
                     delivered: {
-                      title: 'تم التوصيل',
-                      subtitle: 'تم توصيل واستلام الأوردر بنجاح • بألف هنا وشفا!',
+                      title: isPickupOrder ? 'تم استلام الطلب بنجاح' : 'تم التوصيل بنجاح',
+                      subtitle: 'تم تسليم واستلام الأوردر بنجاح • بألف هنا وشفا!',
                       barClass: 'bg-gradient-to-l from-emerald-400 to-emerald-600',
+                      etaLabel: 'مكتمل',
+                    },
+                    cancelled: {
+                      title: 'تم إلغاء الطلب',
+                      subtitle: 'تم إلغاء هذا الطلب من الإدارة، يمكنك التواصل معنا لأي استفسار.',
+                      barClass: 'bg-gradient-to-l from-red-500 to-red-700',
+                      etaLabel: 'ملغي',
                     },
                   };
 
                   const currentMeta = stageMeta[effectiveStage];
+
                   const stagesList: {
-                    key: LiveOrderStage;
+                    key: 'received' | 'preparing' | 'on_the_way' | 'delivered';
                     label: string;
                     desc: string;
+                    time: string | null;
                     icon: React.ReactNode;
+                    subSteps?: { text: string; activeOrDone: boolean }[];
                   }[] = [
                     {
+                      key: 'received',
+                      label: 'استلام وتأكيد الطلب',
+                      desc: `استلمت إدارة المطعم الفاتورة (${totalQuantity} وجبة/صنف)`,
+                      time: findStageTime('received'),
+                      icon: <ClipboardCheck className="w-4 h-4" />,
+                      subSteps: [
+                        { text: 'تسجيل الطلب وإصدار فاتورة رسمية', activeOrDone: true },
+                        {
+                          text:
+                            effectivePaymentStatus === 'paid'
+                              ? 'تأكيد استلام الدفع بنجاح'
+                              : effectivePaymentStatus === 'pending_verification'
+                              ? 'مراجعة إيصال التحويل المرفق'
+                              : 'الدفع نقداً عند الاستلام',
+                          activeOrDone: stageIndex >= 0,
+                        },
+                      ],
+                    },
+                    {
                       key: 'preparing',
-                      label: 'جاري التحضير',
-                      desc: 'الشواء والطهي داخل مطبخ السلطان محمود',
-                      icon: <ChefHat className="w-4 h-4" />,
+                      label: 'التجهيز والطهي في المطبخ',
+                      desc: 'تتبيل وشواء طازج على يد شيفات السلطان محمود',
+                      time: findStageTime('preparing'),
+                      icon: <Flame className="w-4 h-4" />,
+                      subSteps: [
+                        {
+                          text: 'تحضير وطهي الأصناف طازجة عند الطلب',
+                          activeOrDone: stageIndex >= 1,
+                        },
+                        {
+                          text: 'فحص الجودة والتغليف الحراري لحفظ السخونة',
+                          activeOrDone: stageIndex >= 2 || effectiveStage === 'preparing',
+                        },
+                      ],
                     },
                     {
                       key: 'on_the_way',
-                      label: 'في الطريق',
-                      desc: 'خرج الطلب ومتجه لعنوانك الآن',
-                      icon: <Truck className="w-4 h-4" />,
+                      label: isPickupOrder ? 'جاهز للاستلام من الفرع' : 'في الطريق إليك',
+                      desc: isPickupOrder
+                        ? `جاهز بشباك الاستلام السريع — ${settings.address}`
+                        : 'استلم المندوب الطلب وخرج للتوصيل نحو عنوانك',
+                      time: findStageTime('on_the_way'),
+                      icon: isPickupOrder ? <Store className="w-4 h-4" /> : <Truck className="w-4 h-4" />,
+                      subSteps: isPickupOrder
+                        ? [
+                            {
+                              text: 'الوجبة مغلفة وساخنة على كاونتر التسليم',
+                              activeOrDone: stageIndex >= 2,
+                            },
+                          ]
+                        : [
+                            {
+                              text: displayAddress
+                                ? `الوجهة: ${displayAddress}`
+                                : 'متجه إلى موقع العميل المحدد',
+                              activeOrDone: stageIndex >= 2,
+                            },
+                          ],
                     },
                     {
                       key: 'delivered',
-                      label: 'تم التوصيل',
-                      desc: 'وصل الطلب وتم تأكيد الاستلام',
-                      icon: <CheckCircle2 className="w-4 h-4" />,
+                      label: isPickupOrder ? 'تم الاستلام' : 'تم التوصيل',
+                      desc: 'وصل الطلب وتم تأكيد الاستلام بألف هنا',
+                      time: findStageTime('delivered'),
+                      icon: <PackageCheck className="w-4 h-4" />,
                     },
                   ];
 
@@ -1232,19 +1373,50 @@ export default function OrderModal({
                     setIsConfirmingReceipt(false);
                   };
 
-                  const displayDeliveryCode =
-                    liveOrderSnapshot?.deliveryCode || activeRecord?.deliveryCode || '';
-                  const displayLocation: OrderLocation | null =
-                    liveOrderSnapshot?.location || activeRecord?.location || null;
-
                   return (
                     <div className="space-y-4 py-1">
-                      <div className="text-center space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/50 border border-emerald-500/35 text-emerald-300 text-xs font-bold mb-1">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                          <span>تم التوصيل إلى لوحة الإدارة</span>
+                      {/* Header Status Banner */}
+                      <div
+                        className={`rounded-2xl p-4 border text-center space-y-2 ${
+                          isCancelled
+                            ? 'bg-red-950/35 border-red-500/40'
+                            : effectiveStage === 'delivered'
+                            ? 'bg-emerald-950/30 border-emerald-500/35'
+                            : 'bg-[#1B1C20] border-white/[0.08]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                              isCancelled
+                                ? 'bg-red-950/70 border-red-500/40 text-red-200'
+                                : 'bg-emerald-950/50 border-emerald-500/35 text-emerald-300'
+                            }`}
+                          >
+                            <Radio className="w-3.5 h-3.5 animate-pulse" />
+                            <span>
+                              {isLiveSynced
+                                ? 'متابعة حية ومباشرة مع المطبخ'
+                                : 'مسجل في نظام المطعم'}
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#23252C] border border-white/10 text-[11px] font-bold text-white">
+                            {isPickupOrder ? (
+                              <Store className="w-3.5 h-3.5 text-red-400" />
+                            ) : (
+                              <Truck className="w-3.5 h-3.5 text-red-400" />
+                            )}
+                            <span>{isPickupOrder ? 'استلام من الفرع' : 'توصيل منزلي'}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111113] border border-white/10 text-[11px] font-bold text-amber-300">
+                            <Timer className="w-3.5 h-3.5" />
+                            <span>{currentMeta.etaLabel}</span>
+                          </span>
                         </div>
-                        <h3 className="text-lg font-bold text-white">{currentMeta.title}</h3>
+
+                        <h3 className="text-lg font-extrabold text-white pt-0.5">
+                          {currentMeta.title}
+                        </h3>
                         <p className="text-xs text-[#BDBDBD] max-w-sm mx-auto leading-relaxed">
                           فاتورة رقم{' '}
                           <span className="font-mono font-bold text-white">
@@ -1265,7 +1437,7 @@ export default function OrderModal({
                                 </div>
                                 <div>
                                   <span className="text-[10.5px] text-[#BDBDBD] block">
-                                    شفرة التوصيل الخاصة بالطلب
+                                    شفرة تسليم الطلب الخاصة بك
                                   </span>
                                   <span
                                     dir="ltr"
@@ -1312,76 +1484,151 @@ export default function OrderModal({
                         </div>
                       )}
 
-                      {/* Real-time Admin Delivery Progress Bar */}
-                      <div className="bg-[#1B1C20] p-4 rounded-2xl border border-white/[0.08] space-y-3.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
-                            <Radio className="w-3.5 h-3.5 text-emerald-400" />
-                            <span className="text-xs font-bold text-white">
-                              {isLiveSynced
-                                ? 'تم التوصيل إلى لوحة الإدارة · متابعة مباشرة'
-                                : 'تم التوصيل إلى لوحة الإدارة'}
-                            </span>
+                      {/* Detailed Visual Stages Timeline */}
+                      {!isCancelled && (
+                        <div className="bg-[#1B1C20] p-4 rounded-2xl border border-white/[0.08] space-y-4">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-white">
+                                خطوات تجهيز وتوصيل طلبك
+                              </span>
+                              <span className="text-xs font-extrabold text-red-400 tabular-nums">
+                                {progressPercent}% مكتمل
+                              </span>
+                            </div>
+                            <div className="w-full h-2.5 bg-[#111113] rounded-full overflow-hidden p-0.5 border border-white/10">
+                              <motion.div
+                                initial={false}
+                                animate={{ width: `${progressPercent}%` }}
+                                transition={{ duration: 0.4, ease: 'easeOut' }}
+                                className={`h-full rounded-full ${currentMeta.barClass}`}
+                              />
+                            </div>
                           </div>
-                          <span className="text-xs font-bold text-red-400 tabular-nums">
-                            {progressPercent}%
-                          </span>
-                        </div>
 
-                        <div className="w-full h-3 bg-[#111113] rounded-full overflow-hidden p-0.5 border border-white/10">
-                          <motion.div
-                            initial={false}
-                            animate={{ width: `${progressPercent}%` }}
-                            transition={{ duration: 0.35, ease: 'easeOut' }}
-                            className={`h-full rounded-full ${currentMeta.barClass}`}
-                          />
-                        </div>
+                          {/* Visual Step-by-Step Vertical Rail */}
+                          <div className="space-y-2.5">
+                            {stagesList.map((st, idx) => {
+                              const isCompleted =
+                                idx < stageIndex || effectiveStage === 'delivered';
+                              const isCurrent =
+                                idx === stageIndex && effectiveStage !== 'delivered';
+                              const isPending = !isCompleted && !isCurrent;
 
-                        <div className="grid grid-cols-3 gap-2">
-                          {stagesList.map((st, idx) => {
-                            const isCompleted = idx < stageIndex || effectiveStage === 'delivered';
-                            const isCurrent =
-                              idx === stageIndex && effectiveStage !== 'delivered';
-                            return (
-                              <div
-                                key={st.key}
-                                className={`flex flex-col items-center text-center gap-1.5 p-2 rounded-xl border ${
-                                  isCompleted
-                                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-                                    : isCurrent
-                                    ? 'bg-[#241315] border-red-500/60 text-white'
-                                    : 'bg-[#16171B] border-white/[0.06] text-[#737373]'
-                                }`}
-                              >
+                              return (
                                 <div
-                                  className={`w-7 h-7 rounded-full flex items-center justify-center ${
+                                  key={st.key}
+                                  className={`relative rounded-xl p-3 border transition-all ${
                                     isCompleted
-                                      ? 'bg-emerald-600 text-white'
+                                      ? 'bg-emerald-950/25 border-emerald-500/35'
                                       : isCurrent
-                                      ? 'bg-[#D92B2B] text-white'
-                                      : 'bg-[#23252C] text-[#737373]'
+                                      ? 'bg-[#241315] border-red-500/60 shadow-[0_0_20px_rgba(217,43,43,0.14)]'
+                                      : 'bg-[#141519] border-white/[0.06] opacity-70'
                                   }`}
                                 >
-                                  {isCompleted ? (
-                                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                  ) : (
-                                    st.icon
-                                  )}
-                                </div>
-                                <span className="text-[11px] font-bold leading-tight">
-                                  {st.label}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
+                                  <div className="flex items-start gap-3">
+                                    <div
+                                      className={`relative w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                                        isCompleted
+                                          ? 'bg-emerald-600 text-white'
+                                          : isCurrent
+                                          ? 'bg-[#D92B2B] text-white'
+                                          : 'bg-[#23252C] text-[#737373]'
+                                      }`}
+                                    >
+                                      {isCurrent && (
+                                        <span className="absolute -inset-1 rounded-xl border border-red-400/60 animate-ping opacity-45 pointer-events-none" />
+                                      )}
+                                      {isCompleted ? (
+                                        <Check className="w-4 h-4 stroke-[3]" />
+                                      ) : (
+                                        st.icon
+                                      )}
+                                    </div>
 
-                        {lastSyncTime && (
-                          <div className="text-[10px] text-[#8C8C8C] text-center">
-                            آخر تحديث فوري الساعة {lastSyncTime}
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span
+                                          className={`text-xs font-extrabold ${
+                                            isCompleted
+                                              ? 'text-emerald-300'
+                                              : isCurrent
+                                              ? 'text-white'
+                                              : 'text-[#8C8C8C]'
+                                          }`}
+                                        >
+                                          {idx + 1}. {st.label}
+                                        </span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          {isCurrent && (
+                                            <span className="px-2 py-0.5 rounded-md bg-[#D92B2B] text-white text-[10px] font-extrabold">
+                                              المرحلة الحالية
+                                            </span>
+                                          )}
+                                          {isCompleted && (
+                                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                                              تم ✓
+                                            </span>
+                                          )}
+                                          {st.time && (
+                                            <span className="text-[10px] font-mono text-[#BDBDBD]">
+                                              {st.time}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <p
+                                        className={`text-[11px] leading-relaxed ${
+                                          isPending ? 'text-[#737373]' : 'text-[#CCCCCC]'
+                                        }`}
+                                      >
+                                        {st.desc}
+                                      </p>
+
+                                      {st.subSteps && (isCurrent || isCompleted) && (
+                                        <div className="pt-1.5 space-y-1 border-t border-white/[0.06] mt-1.5">
+                                          {st.subSteps.map((sub, subIdx) => (
+                                            <div
+                                              key={subIdx}
+                                              className="flex items-center gap-1.5 text-[10.5px]"
+                                            >
+                                              <span
+                                                className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${
+                                                  sub.activeOrDone
+                                                    ? isCompleted
+                                                      ? 'bg-emerald-500/25 text-emerald-300'
+                                                      : 'bg-red-500/25 text-red-300'
+                                                    : 'bg-white/5 text-[#666]'
+                                                }`}
+                                              >
+                                                <Check className="w-2.5 h-2.5" />
+                                              </span>
+                                              <span
+                                                className={`truncate ${
+                                                  sub.activeOrDone ? 'text-[#E0E0E0]' : 'text-[#777]'
+                                                }`}
+                                              >
+                                                {sub.text}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
-                        )}
-                      </div>
+
+                          {lastSyncTime && (
+                            <div className="text-[10px] text-[#8C8C8C] text-center pt-1">
+                              آخر تحديث فوري من المطبخ الساعة {lastSyncTime}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Live Payment Verification Status */}
                       {effectivePaymentStatus && (
@@ -1416,7 +1663,12 @@ export default function OrderModal({
                               ) : (
                                 <>
                                   <Banknote className="w-4 h-4 text-red-400 shrink-0" />
-                                  <span>طريقة الدفع: الدفع نقداً عند الاستلام</span>
+                                  <span>
+                                    طريقة الدفع:{' '}
+                                    {isPickupOrder
+                                      ? 'الدفع نقداً عند الاستلام من المطعم'
+                                      : 'الدفع نقداً عند الاستلام'}
+                                  </span>
                                 </>
                               )}
                             </span>
@@ -1439,19 +1691,22 @@ export default function OrderModal({
                       )}
 
                       {displayItems && displayItems.length > 0 && (
-                        <div className="bg-[#1B1C20] p-3.5 rounded-2xl border border-white/[0.08] text-xs">
-                          <div className="flex justify-between font-bold text-white mb-2 pb-1.5 border-b border-white/[0.08]">
+                        <div className="bg-[#1B1C20] p-3.5 rounded-2xl border border-white/[0.08] text-xs space-y-2">
+                          <div className="flex justify-between font-bold text-white pb-1.5 border-b border-white/[0.08]">
                             <span>ملخص الوجبات ({displayItems.length} صنف)</span>
                             <span className="text-red-400 tabular-nums">{displayTotal} ج.م</span>
                           </div>
-                          <div className="space-y-1 max-h-24 overflow-y-auto text-[11px] text-[#BDBDBD]">
+                          <div className="space-y-1.5 max-h-28 overflow-y-auto text-[11px] text-[#BDBDBD]">
                             {displayItems.map((it: any, idx: number) => (
-                              <div key={idx} className="flex justify-between">
-                                <span>
+                              <div key={idx} className="flex justify-between gap-2">
+                                <span className="truncate">
                                   {it.quantity}× {it.name}{' '}
                                   {it.sizeName ? `(${it.sizeName})` : ''}
+                                  {Array.isArray(it.toppings) && it.toppings.length > 0
+                                    ? ` + ${it.toppings.join('، ')}`
+                                    : ''}
                                 </span>
-                                <span className="font-bold text-white tabular-nums">
+                                <span className="font-bold text-white tabular-nums shrink-0">
                                   {it.price * it.quantity} ج.م
                                 </span>
                               </div>
@@ -1465,14 +1720,16 @@ export default function OrderModal({
                           <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
                           <div className="text-right">
                             <div className="text-xs font-bold">
-                              تم توصيل واستلام الأوردر رسمياً!
+                              {isPickupOrder
+                                ? 'تم استلام الأوردر من الفرع رسمياً!'
+                                : 'تم توصيل واستلام الأوردر رسمياً!'}
                             </div>
                             <div className="text-[11px] text-emerald-300">
                               بألف هنا وشفا • نسعد بخدمتكم دائماً
                             </div>
                           </div>
                         </div>
-                      ) : (
+                      ) : isCancelled ? null : (
                         <button
                           type="button"
                           disabled={isConfirmingReceipt}

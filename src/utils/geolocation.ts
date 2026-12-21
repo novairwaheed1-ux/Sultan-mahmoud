@@ -10,7 +10,12 @@ export interface BrowserGeoResult {
   lat?: number;
   lng?: number;
   accuracy?: number;
-  errorCode?: 'unsupported' | 'permission_denied' | 'timeout' | 'unavailable';
+  errorCode?:
+    | 'unsupported'
+    | 'permission_denied'
+    | 'policy_blocked'
+    | 'timeout'
+    | 'unavailable';
   errorMessage?: string;
 }
 
@@ -48,48 +53,112 @@ export function buildDeliveryPortalUrl(orderNumber: string | number, deliveryCod
   return `${origin}/delivery?order=${num}${code}`;
 }
 
-export function requestBrowserGeolocation(timeoutMs = 10000): Promise<BrowserGeoResult> {
+export async function getGeolocationPermissionState(): Promise<
+  'granted' | 'prompt' | 'denied' | 'unknown'
+> {
+  if (typeof window === 'undefined' || !navigator?.permissions?.query) {
+    return 'unknown';
+  }
+  try {
+    const status = await navigator.permissions.query({
+      name: 'geolocation' as PermissionName,
+    });
+    if (status.state === 'granted' || status.state === 'prompt' || status.state === 'denied') {
+      return status.state;
+    }
+  } catch {
+    // Safari / older browsers
+  }
+  return 'unknown';
+}
+
+function getPositionOnce(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+export async function requestBrowserGeolocation(timeoutMs = 10000): Promise<BrowserGeoResult> {
   if (typeof window === 'undefined' || !navigator?.geolocation) {
-    return Promise.resolve({
+    return {
       ok: false,
       errorCode: 'unsupported',
       errorMessage: 'المتصفح لا يدعم تحديد الموقع الجغرافي التلقائي.',
-    });
+    };
   }
 
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve({
-          ok: true,
-          lat: Number(position.coords.latitude.toFixed(6)),
-          lng: Number(position.coords.longitude.toFixed(6)),
-          accuracy: Math.round(position.coords.accuracy || 0),
-        });
-      },
-      (err) => {
-        let errorCode: BrowserGeoResult['errorCode'] = 'unavailable';
-        let errorMessage = 'تعذر تحديد موقعك الجغرافي حالياً، يمكنك تحديده من الخريطة.';
-        if (err.code === err.PERMISSION_DENIED) {
-          errorCode = 'permission_denied';
-          errorMessage = 'تم رفض إذن الموقع من المتصفح، يمكنك تفعيله أو تحديد موقعك على الخريطة.';
-        } else if (err.code === err.TIMEOUT) {
-          errorCode = 'timeout';
-          errorMessage = 'استغرق تحديد الموقع وقتاً طويلاً، يرجى المحاولة مرة أخرى أو اختيار نقطة على الخريطة.';
-        }
-        resolve({
+  try {
+    // Stage 1: Accurate GPS fix first
+    const pos = await getPositionOnce({
+      enableHighAccuracy: true,
+      timeout: Math.min(timeoutMs, 6500),
+      maximumAge: 60_000,
+    });
+    return {
+      ok: true,
+      lat: Number(pos.coords.latitude.toFixed(6)),
+      lng: Number(pos.coords.longitude.toFixed(6)),
+      accuracy: Math.round(pos.coords.accuracy || 0),
+    };
+  } catch (err: any) {
+    const code = Number(err?.code);
+    const msg = String(err?.message || '').toLowerCase();
+
+    if (code === 1) {
+      // PERMISSION_DENIED (distinguish iframe permissions-policy block vs user refusal)
+      if (msg.includes('permissions policy') || msg.includes('feature policy')) {
+        return {
           ok: false,
-          errorCode,
-          errorMessage,
-        });
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: timeoutMs,
-        maximumAge: 60_000,
+          errorCode: 'policy_blocked',
+          errorMessage:
+            'المتصفح المدمج يمنع GPS التلقائي — افتح الموقع في نافذة مستقلة أو حدد نقطتك على الخريطة عند الطلب.',
+        };
       }
-    );
-  });
+      return {
+        ok: false,
+        errorCode: 'permission_denied',
+        errorMessage: 'تم رفض إذن الموقع من المتصفح، يمكنك كتابة عنوانك أو التحديد على الخريطة عند الطلب.',
+      };
+    }
+
+    // Stage 2: Automatic fallback to Wi-Fi / Network location when strict GPS times out or is unavailable
+    try {
+      const fallbackPos = await getPositionOnce({
+        enableHighAccuracy: false,
+        timeout: Math.max(timeoutMs, 9000),
+        maximumAge: 300_000,
+      });
+      return {
+        ok: true,
+        lat: Number(fallbackPos.coords.latitude.toFixed(6)),
+        lng: Number(fallbackPos.coords.longitude.toFixed(6)),
+        accuracy: Math.round(fallbackPos.coords.accuracy || 0),
+      };
+    } catch (fallbackErr: any) {
+      const fbCode = Number(fallbackErr?.code);
+      if (fbCode === 1) {
+        return {
+          ok: false,
+          errorCode: 'permission_denied',
+          errorMessage: 'تم رفض إذن الموقع من المتصفح.',
+        };
+      }
+      if (fbCode === 3) {
+        return {
+          ok: false,
+          errorCode: 'timeout',
+          errorMessage:
+            'استغرق تحديد الموقع وقتاً طويلاً — تأكد من تفعيل خدمة الموقع (GPS) أو اختر نقطتك على الخريطة.',
+        };
+      }
+      return {
+        ok: false,
+        errorCode: 'unavailable',
+        errorMessage:
+          'تعذر التقاط إشارة الموقع من الجهاز حالياً، يمكنك تثبيت نقطتك مباشرة على الخريطة.',
+      };
+    }
+  }
 }
 
 export async function reverseGeocodeCoords(

@@ -57,12 +57,22 @@ export interface Offer {
   updatedAt?: string;
 }
 
+export interface HeroSlideConfig {
+  id: string;
+  image: string;
+  badge: string;
+  headline: string;
+  subline: string;
+  targetCategoryId?: string | null;
+}
+
 export interface SiteSettings {
   heroTitle: string;
   heroSubtitle: string;
   heroImage: string;
   heroOfferEnabled: boolean;
   heroOfferBadgeText: string;
+  heroSlides?: HeroSlideConfig[];
   pickupTitle: string;
   pickupDescription: string;
   pickupTimeEstimate: string;

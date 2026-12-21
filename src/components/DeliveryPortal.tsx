@@ -16,6 +16,8 @@ import {
   ExternalLink,
   Search,
   RefreshCw,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import type { OrderLocation } from '../types';
 import LocationMapPicker from './LocationMapPicker';
@@ -80,57 +82,67 @@ const STATUS_BADGE_MAP: Record<string, { label: string; cls: string }> = {
 
 export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
   const [orderNumberInput, setOrderNumberInput] = useState('');
-  const [deliveryCodeInput, setDeliveryCodeInput] = useState('');
+  const [deliveryPasscodeInput, setDeliveryPasscodeInput] = useState('');
+  const [urlDeliveryCode, setUrlDeliveryCode] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [order, setOrder] = useState<DriverOrderView | null>(null);
 
-  const performLookup = useCallback(async (numRaw: string, codeRaw: string) => {
-    const cleanNum = numRaw.replace(/\D/g, '').trim();
-    const cleanCode = codeRaw.trim().toUpperCase();
-    if (!cleanNum || !cleanCode) {
-      setErrorMsg('يرجى إدخال رقم الطلب والشفرة السرية للدليفري.');
-      return;
-    }
-
-    setErrorMsg(null);
-    setStatusNotice(null);
-    setIsLoading(true);
-    try {
-      const res = await fetch('/api/delivery/lookup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({
-          orderNumber: cleanNum,
-          deliveryCode: cleanCode,
-        }),
-      });
-      const json = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        order?: DriverOrderView;
-        message?: string;
-      } | null;
-
-      if (!res.ok || !json?.ok || !json.order) {
-        setOrder(null);
-        setErrorMsg(
-          json?.message || 'رقم الطلب أو الشفرة السرية غير صحيحة، يرجى مراجعة الإدارة.'
-        );
+  const performLookup = useCallback(
+    async (numRaw: string, passcodeRaw: string, fallbackCodeRaw = '') => {
+      const cleanNum = numRaw.replace(/\D/g, '').trim();
+      const cleanPasscode = passcodeRaw.trim();
+      const cleanCode = fallbackCodeRaw.trim().toUpperCase();
+      if (!cleanNum || (!cleanPasscode && !cleanCode)) {
+        setErrorMsg('يرجى إدخال رقم الطلب وكلمة مرور الدليفري.');
         return;
       }
 
-      setOrder(json.order);
-    } catch {
-      setErrorMsg('تعذر الاتصال بالخادم، يرجى التأكد من اتصال الإنترنت والمحاولة مرة أخرى.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      setErrorMsg(null);
+      setStatusNotice(null);
+      setIsLoading(true);
+      try {
+        const res = await fetch('/api/delivery/lookup', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: JSON.stringify({
+            orderNumber: cleanNum,
+            ...(cleanPasscode ? { deliveryPasscode: cleanPasscode } : {}),
+            ...(cleanCode ? { deliveryCode: cleanCode } : {}),
+          }),
+        });
+        const json = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          order?: DriverOrderView;
+          error?: string;
+          message?: string;
+        } | null;
+
+        if (!res.ok || !json?.ok || !json.order) {
+          setOrder(null);
+          setErrorMsg(
+            json?.error ||
+              json?.message ||
+              'رقم الطلب أو كلمة مرور الدليفري غير صحيحة، يرجى مراجعة الإدارة.'
+          );
+          return;
+        }
+
+        setOrder(json.order);
+      } catch {
+        setErrorMsg('تعذر الاتصال بالخادم، يرجى التأكد من اتصال الإنترنت والمحاولة مرة أخرى.');
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -138,15 +150,15 @@ export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
     const paramOrder = (params.get('order') || '').replace(/\D/g, '');
     const paramCode = (params.get('code') || '').trim().toUpperCase();
     if (paramOrder) setOrderNumberInput(paramOrder);
-    if (paramCode) setDeliveryCodeInput(paramCode);
+    if (paramCode) setUrlDeliveryCode(paramCode);
     if (paramOrder && paramCode) {
-      void performLookup(paramOrder, paramCode);
+      void performLookup(paramOrder, '', paramCode);
     }
   }, [performLookup]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void performLookup(orderNumberInput, deliveryCodeInput);
+    void performLookup(orderNumberInput, deliveryPasscodeInput, urlDeliveryCode);
   };
 
   const handleUpdateStatus = async (nextStatus: 'on_the_way' | 'delivered') => {
@@ -155,6 +167,7 @@ export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
     setStatusNotice(null);
     setErrorMsg(null);
     try {
+      const cleanPasscode = deliveryPasscodeInput.trim();
       const res = await fetch('/api/delivery/status', {
         method: 'POST',
         headers: {
@@ -163,13 +176,15 @@ export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
         },
         body: JSON.stringify({
           orderNumber: order.orderNumber,
-          deliveryCode: order.deliveryCode,
+          ...(cleanPasscode ? { deliveryPasscode: cleanPasscode } : {}),
+          ...(order.deliveryCode ? { deliveryCode: order.deliveryCode } : {}),
           status: nextStatus,
         }),
       });
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         status?: DriverOrderView['status'];
+        error?: string;
         message?: string;
       } | null;
 
@@ -181,7 +196,7 @@ export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
             : 'تم تأكيد تسليم الطلب للعميل بنجاح'
         );
       } else {
-        setErrorMsg(json?.message || 'تعذر تحديث حالة الطلب.');
+        setErrorMsg(json?.error || json?.message || 'تعذر تحديث حالة الطلب.');
       }
     } catch {
       setErrorMsg('تعذر تحديث حالة الطلب حالياً.');
@@ -247,16 +262,22 @@ export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-white">
-                فتح بيانات وموقع الطلب بالشفرة
+                فتح بيانات وموقع الطلب للدليفري
               </h2>
               <p className="text-xs text-[#BDBDBD] mt-0.5">
-                أدخل رقم الطلب والشفرة السرية المرسلة من الإدارة لعرض موقع العميل على Google Maps
+                أدخل رقم الطلب وكلمة مرور الدليفري لعرض عنوان العميل والاتجاهات على Google Maps
               </p>
             </div>
             {order && (
               <button
                 type="button"
-                onClick={() => void performLookup(String(order.orderNumber), order.deliveryCode)}
+                onClick={() =>
+                  void performLookup(
+                    String(order.orderNumber),
+                    deliveryPasscodeInput,
+                    urlDeliveryCode || order.deliveryCode
+                  )
+                }
                 aria-label="تحديث بيانات الطلب"
                 className="p-2 rounded-xl bg-[#23252C] hover:bg-[#2E313A] border border-white/10 text-[#BDBDBD] hover:text-white cursor-pointer"
               >
@@ -288,19 +309,31 @@ export default function DeliveryPortal({ onBackHome }: DeliveryPortalProps) {
             <div>
               <label className="text-xs font-bold text-[#E5E5E5] flex items-center gap-1.5 mb-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-red-400" />
-                <span>شفرة التوصيل السرية</span>
+                <span>كلمة مرور الدليفري</span>
               </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={deliveryCodeInput}
-                onChange={(e) => {
-                  setDeliveryCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12));
-                  setErrorMsg(null);
-                }}
-                placeholder="مثال: K7M9X2"
-                className="w-full px-3.5 py-3 bg-[#111113] border border-white/10 focus:border-[#D92B2B] rounded-xl text-sm font-mono font-bold text-white placeholder-[#6E6E6E] outline-none text-center tracking-widest uppercase"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type={showPasscode ? 'text' : 'password'}
+                  inputMode="numeric"
+                  autoComplete="current-password"
+                  dir="ltr"
+                  value={deliveryPasscodeInput}
+                  onChange={(e) => {
+                    setDeliveryPasscodeInput(e.target.value.slice(0, 32));
+                    setErrorMsg(null);
+                  }}
+                  placeholder="أدخل كلمة مرور الدليفري..."
+                  className="w-full pl-10 pr-3.5 py-3 bg-[#111113] border border-white/10 focus:border-[#D92B2B] rounded-xl text-sm font-mono font-bold text-white placeholder-[#6E6E6E] outline-none text-center tracking-widest"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasscode((prev) => !prev)}
+                  aria-label={showPasscode ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                  className="absolute left-3 text-[#8E8E8E] hover:text-white cursor-pointer p-1"
+                >
+                  {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
           </div>
 

@@ -1,13 +1,51 @@
-import type { Category, Offer, SiteSettings } from '../types.ts';
+import type { Category, HeroSlideConfig, Offer, SiteSettings } from '../types.ts';
 
 export const ADMIN_EMAIL = 'novairwaheed1@gmail.com';
 export const DEFAULT_DELIVERY_FEE = 15;
 
+export const HERO_BANNERS_EPOCH = '2026-12-21T07:30:00.000Z';
+
 export const HERO_BANNER_IMAGES = {
-  broastedOffer: '/assets/aistudio/961467704_2398692470957866_1778485522576757821_n_e068f35c.webp',
-  grilledChickenOffer: '/assets/aistudio/961467860_2257614698492051_6168521273548160917_n_224dfb5e.webp',
-  crepeOffer: '/assets/aistudio/938936925_4622537028063283_7038378613785931126_n_81f9b104.webp',
+  broastedOffer: '/assets/aistudio/966512869_1495682295867806_3880038987795527022_n_4a35ca49.webp',
+  grilledChickenOffer: '/assets/aistudio/963173565_1614925246988630_4247248358411029287_n_8c3deab1.webp',
+  crepeOffer: '/assets/aistudio/974326143_27941803292184327_7509074377931363543_n_d41d88c2.webp',
+  arabicMealsOffer: '/assets/aistudio/978939720_1652753399387108_594910129368514348_n_fef62e29.webp',
 } as const;
+
+export const DEFAULT_HERO_SLIDES: HeroSlideConfig[] = [
+  {
+    id: 'promo-broasted-offer',
+    image: HERO_BANNER_IMAGES.broastedOffer,
+    badge: 'خصم 10%',
+    headline: '',
+    subline: '',
+    targetCategoryId: 'broasted',
+  },
+  {
+    id: 'promo-grilled-chicken-offer',
+    image: HERO_BANNER_IMAGES.grilledChickenOffer,
+    badge: 'خصم 15%',
+    headline: '',
+    subline: '',
+    targetCategoryId: 'grilled-chicken',
+  },
+  {
+    id: 'promo-crepe-offer',
+    image: HERO_BANNER_IMAGES.crepeOffer,
+    badge: 'خصم 10%',
+    headline: '',
+    subline: '',
+    targetCategoryId: 'crepe',
+  },
+  {
+    id: 'promo-arabic-meals-offer',
+    image: HERO_BANNER_IMAGES.arabicMealsOffer,
+    badge: '',
+    headline: '',
+    subline: '',
+    targetCategoryId: 'shawarma-meals',
+  },
+];
 
 export const DEFAULT_CATEGORIES: Category[] = [
   {
@@ -134,8 +172,8 @@ export const DEFAULT_CATEGORIES: Category[] = [
     id: 'drinks',
     name: 'المشروبات',
     subtitle: 'كوكاكولا مثلجة ومياه معدنية',
-    icon: '/dishes/drinks_category.webp',
-    image: '/dishes/drinks_category.webp',
+    icon: '/dishes/drink_cola.webp',
+    image: '/dishes/drink_cola.webp',
     sortOrder: 13,
     visible: true,
     discountPercent: 0,
@@ -149,6 +187,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   heroImage: HERO_BANNER_IMAGES.broastedOffer,
   heroOfferEnabled: false,
   heroOfferBadgeText: 'أقسام السلطان',
+  heroSlides: DEFAULT_HERO_SLIDES,
   pickupTitle: 'اطلب الآن واستلم من المطعم بدون انتظار',
   pickupDescription:
     'وفّر وقتك ورسوم التوصيل! اطلب وجبتك أونلاين واستلمها ساخنة وطازجة مباشرة من شباك الاستلام السريع في فرع ديروط.',

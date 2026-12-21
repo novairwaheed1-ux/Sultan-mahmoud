@@ -35,6 +35,7 @@ function getProcessBackendEnv(): BackendEnv {
     DATA_ENCRYPTION_KEY: process.env.DATA_ENCRYPTION_KEY,
     SESSION_SECRET: process.env.SESSION_SECRET,
     ADMIN_PASSCODE: process.env.ADMIN_PASSCODE,
+    DELIVERY_PASSCODE: process.env.DELIVERY_PASSCODE,
     ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
     GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
     VITE_GOOGLE_MAPS_API_KEY: process.env.VITE_GOOGLE_MAPS_API_KEY,
@@ -182,6 +183,13 @@ async function startServer() {
           return;
         }
       } catch {}
+      next();
+    });
+
+    app.use((req, res, next) => {
+      if (req.path.startsWith('/assets/') || req.path.startsWith('/dishes/')) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      }
       next();
     });
 

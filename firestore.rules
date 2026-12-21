@@ -100,7 +100,7 @@ service cloud.firestore {
       return data.keys().hasAll(['heroTitle', 'contactPhone', 'address'])
         && data.keys().hasOnly([
           'heroTitle', 'heroSubtitle', 'heroImage',
-          'heroOfferEnabled', 'heroOfferBadgeText',
+          'heroOfferEnabled', 'heroOfferBadgeText', 'heroSlides',
           'pickupTitle', 'pickupDescription', 'pickupTimeEstimate',
           'contactPhone', 'secondaryPhone', 'whatsappPhone',
           'address', 'workingHours', 'footerAbout', 'updatedAt'
@@ -112,6 +112,7 @@ service cloud.firestore {
         && (!('heroImage' in data) || (data.heroImage is string && data.heroImage.size() <= 450000))
         && (!('heroOfferEnabled' in data) || data.heroOfferEnabled is bool)
         && (!('heroOfferBadgeText' in data) || (data.heroOfferBadgeText is string && data.heroOfferBadgeText.size() <= 80))
+        && (!('heroSlides' in data) || (data.heroSlides is list && data.heroSlides.size() <= 5 && (data.heroSlides.size() == 0 || data.heroSlides[0] is map)))
         && (!('pickupTitle' in data) || (data.pickupTitle is string && data.pickupTitle.size() <= 160))
         && (!('pickupDescription' in data) || (data.pickupDescription is string && data.pickupDescription.size() <= 400))
         && (!('pickupTimeEstimate' in data) || (data.pickupTimeEstimate is string && data.pickupTimeEstimate.size() <= 60))

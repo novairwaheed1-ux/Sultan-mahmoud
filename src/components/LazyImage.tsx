@@ -49,7 +49,7 @@ function sanitizeDishSrc(rawSrc: string, fallback: string, alt: string = ''): st
   if (rawSrc.startsWith('/items/') || rawSrc.startsWith('/thumbs/')) {
     return safeFallback;
   }
-  if (rawSrc.startsWith('/dishes/') && !rawSrc.includes('drink_')) {
+  if (rawSrc.startsWith('/dishes/') && rawSrc !== '/dishes/drink_cola.webp' && rawSrc !== '/dishes/drink_water.webp') {
     return safeFallback;
   }
   if (rawSrc.endsWith('.png') && !rawSrc.startsWith('data:')) {
@@ -70,13 +70,14 @@ export const LazyImage: React.FC<LazyImageProps> = React.memo(({
   const safeInitialSrc = sanitizeDishSrc(src || fallbackSrc, fallbackSrc || DEFAULT_FALLBACK, alt);
   const [currentSrc, setCurrentSrc] = useState(safeInitialSrc);
   const [hasError, setHasError] = useState(false);
-  const [, setIsLoaded] = useState(true);
+  const [isLoaded, setIsLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     const safe = sanitizeDishSrc(src || fallbackSrc, fallbackSrc || DEFAULT_FALLBACK, alt);
     setCurrentSrc(safe);
     setHasError(false);
+    setIsLoaded(false);
   }, [src, fallbackSrc, alt]);
 
   useEffect(() => {
@@ -93,6 +94,8 @@ export const LazyImage: React.FC<LazyImageProps> = React.memo(({
       setCurrentSrc(nextFallback !== currentSrc ? nextFallback : DEFAULT_FALLBACK);
     } else if (currentSrc !== DEFAULT_FALLBACK) {
       setCurrentSrc(DEFAULT_FALLBACK);
+    } else {
+      setIsLoaded(true);
     }
   };
 
@@ -111,11 +114,18 @@ export const LazyImage: React.FC<LazyImageProps> = React.memo(({
         isTransparentCutout ? 'bg-transparent p-2' : 'rounded-xl bg-[#131419]'
       }`}
     >
+      {!isLoaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-l from-[#1A1B20] via-[#24262E] to-[#1A1B20] animate-pulse rounded-xl"
+        />
+      )}
       <img
         ref={imgRef}
         src={currentSrc}
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"
         referrerPolicy="no-referrer"
         onLoad={handleLoad}
@@ -123,7 +133,9 @@ export const LazyImage: React.FC<LazyImageProps> = React.memo(({
         style={{
           transform: scale !== 1.0 ? `scale(${scale})` : undefined,
         }}
-        className={`w-full h-full object-center select-none pointer-events-none transition-transform duration-200 ${
+        className={`w-full h-full object-center select-none pointer-events-none transition-all duration-300 ${
+          isLoaded ? 'opacity-100' : 'opacity-0'
+        } ${
           isTransparentCutout ? 'object-contain' : 'object-cover rounded-xl'
         } ${className}`}
       />
@@ -134,4 +146,3 @@ export const LazyImage: React.FC<LazyImageProps> = React.memo(({
 export const FoodImage = LazyImage;
 export const BlurUpImage = LazyImage;
 export default LazyImage;
-

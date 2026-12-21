@@ -1,11 +1,13 @@
 import { MENU_ITEMS } from '../../src/data/menuData.ts';
 import {
   DEFAULT_CATEGORIES,
+  DEFAULT_HERO_SLIDES,
   DEFAULT_OFFERS,
   DEFAULT_SITE_SETTINGS,
+  HERO_BANNERS_EPOCH,
 } from '../../src/data/storeDefaults.ts';
 import { resolveDishImage } from '../../src/utils/dishImageMapper.ts';
-import type { Category, MenuItem, Offer, SiteSettings } from '../../src/types.ts';
+import type { Category, HeroSlideConfig, MenuItem, Offer, SiteSettings } from '../../src/types.ts';
 import type { BackendEnv, CatalogSnapshotState } from './types.ts';
 import { fetchPublicCollectionRest, fetchPublicDocRest } from './firebaseRest.ts';
 
@@ -20,7 +22,7 @@ export function normalizeMenuItemsImages(items: MenuItem[]): MenuItem[] {
       img.startsWith('data:') ||
       img.startsWith('http');
     const isValidDrinkImg =
-      isDrink && (img === '/dishes/drink_cola.webp' || img === '/dishes/drink_water.webp' || img === '/dishes/drinks_category.webp');
+      isDrink && (img === '/dishes/drink_cola.webp' || img === '/dishes/drink_water.webp');
     if (hasStudioOrDataImg || isValidDrinkImg) {
       return item;
     }
@@ -55,12 +57,12 @@ export function normalizeCategoriesList(rawCats: Category[]): Category[] {
 
       if (
         c.id === 'drinks' &&
-        (!c.image || c.image.includes('/dishes/drink_cola') || c.image.includes('/images/categories/'))
+        (!c.image || c.image.includes('drinks_category') || c.image.includes('/images/categories/'))
       ) {
         return {
           ...base,
-          image: def?.image || '/dishes/drinks_category.webp',
-          icon: def?.icon || '/dishes/drinks_category.webp',
+          image: def?.image || '/dishes/drink_cola.webp',
+          icon: def?.icon || '/dishes/drink_cola.webp',
         };
       }
       if (c.image && c.image.startsWith('/images/categories/') && def?.image) {
@@ -72,9 +74,36 @@ export function normalizeCategoriesList(rawCats: Category[]): Category[] {
 
 export function normalizeSiteSettings(raw: Partial<SiteSettings> | null): SiteSettings {
   if (!raw) return { ...DEFAULT_SITE_SETTINGS };
+  const rawUpdatedAt =
+    typeof (raw as any).updatedAt === 'string'
+      ? (raw as any).updatedAt
+      : typeof (raw as any)._updateTime === 'string'
+      ? (raw as any)._updateTime
+      : '';
+  const isBeforeHeroEpoch = !rawUpdatedAt || rawUpdatedAt < HERO_BANNERS_EPOCH;
+  const rawSlides = Array.isArray(raw.heroSlides) ? raw.heroSlides : null;
+  const heroSlides: HeroSlideConfig[] =
+    !isBeforeHeroEpoch && rawSlides && rawSlides.length > 0
+      ? rawSlides.slice(0, 5).map((sl, idx) => ({
+          id: typeof sl?.id === 'string' && sl.id.trim() ? sl.id.trim() : `hero-slide-${idx + 1}`,
+          image:
+            typeof sl?.image === 'string' && sl.image.trim()
+              ? sl.image.trim()
+              : DEFAULT_HERO_SLIDES[idx % DEFAULT_HERO_SLIDES.length].image,
+          badge: typeof sl?.badge === 'string' ? sl.badge.trim() : '',
+          headline: typeof sl?.headline === 'string' ? sl.headline.trim() : '',
+          subline: typeof sl?.subline === 'string' ? sl.subline.trim() : '',
+          targetCategoryId:
+            typeof sl?.targetCategoryId === 'string' && sl.targetCategoryId.trim()
+              ? sl.targetCategoryId.trim()
+              : null,
+        }))
+      : DEFAULT_HERO_SLIDES;
+
   return {
     ...DEFAULT_SITE_SETTINGS,
     ...raw,
+    heroSlides,
     secondaryPhone:
       raw.secondaryPhone && raw.secondaryPhone.includes('01284423494')
         ? ''
@@ -199,7 +228,11 @@ export async function updateCatalogOverride(
     offers: Array.isArray(patch.offers) ? patch.offers : current.offers,
     settings:
       patch.settings && typeof patch.settings === 'object'
-        ? normalizeSiteSettings({ ...current.settings, ...patch.settings })
+        ? normalizeSiteSettings({
+            ...current.settings,
+            ...patch.settings,
+            updatedAt: new Date().toISOString(),
+          } as Partial<SiteSettings>)
         : current.settings,
   };
 

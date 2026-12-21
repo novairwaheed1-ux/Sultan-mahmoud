@@ -7,7 +7,7 @@ let inMemoryAdminBearerToken: string | null = null;
 
 export interface AdminAuthStatus {
   needsSetup: boolean;
-  source: 'env' | 'claimed' | 'unconfigured' | 'google_required';
+  source: 'env' | 'claimed' | 'configured' | 'unconfigured' | 'google_required';
 }
 
 export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
@@ -22,10 +22,10 @@ export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
     const data = await res.json();
     return {
       needsSetup: Boolean(data.needsSetup),
-      source: data.source || 'unconfigured',
+      source: data.source || 'configured',
     };
   } catch {
-    return { needsSetup: false, source: 'unconfigured' };
+    return { needsSetup: false, source: 'configured' };
   }
 }
 
@@ -52,14 +52,15 @@ export async function claimInitialAdminPassword(
   }
 }
 
-export async function verifyAdminPassword(
+async function authenticateAdminPasscodeEndpoint(
+  endpoint: '/api/admin/login' | '/api/admin/verify-section',
   inputPassword: string
 ): Promise<{ ok: boolean; needsSetup?: boolean; error?: string }> {
   try {
     if (!inputPassword || typeof inputPassword !== 'string') {
       return { ok: false, error: 'يرجى إدخال كلمة المرور أولاً.' };
     }
-    const res = await fetch('/api/admin/login', {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -76,6 +77,47 @@ export async function verifyAdminPassword(
       };
     }
     inMemoryAdminBearerToken = data.token;
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'حدث خطأ أثناء التحقق من الخادم.' };
+  }
+}
+
+export async function verifyAdminPassword(
+  inputPassword: string
+): Promise<{ ok: boolean; needsSetup?: boolean; error?: string }> {
+  return authenticateAdminPasscodeEndpoint('/api/admin/login', inputPassword);
+}
+
+export async function verifySectionPasscode(
+  inputPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await authenticateAdminPasscodeEndpoint('/api/admin/verify-section', inputPassword);
+  return { ok: res.ok, error: res.error };
+}
+
+export async function verifyDeliveryMapPasscode(
+  inputPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!inputPassword || typeof inputPassword !== 'string') {
+      return { ok: false, error: 'يرجى إدخال كلمة مرور الدليفري أولاً.' };
+    }
+    const res = await fetch('/api/delivery/verify-access', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ passcode: inputPassword.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error || 'كلمة مرور الدليفري غير صحيحة.',
+      };
+    }
     return { ok: true };
   } catch {
     return { ok: false, error: 'حدث خطأ أثناء التحقق من الخادم.' };

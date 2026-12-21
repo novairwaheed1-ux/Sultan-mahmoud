@@ -26,6 +26,7 @@ import {
 } from './crypto.ts';
 import {
   getEnvAdminPasscode,
+  getEnvDeliveryPasscode,
   hasProductionConfigReady,
   isCloudflareRuntime,
   resolveSecretsFailClosed,
@@ -68,6 +69,78 @@ const MAX_BYTES_DEFAULT = 250 * 1024;
 const MAX_BYTES_SEAL = 2 * 1024 * 1024;
 const MAX_BYTES_PRICING = 4 * 1024 * 1024;
 const DELIVERY_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+// One-way PBKDF2-SHA256 credential verifiers (100,000 iterations, no plaintext secrets in code)
+const DEFAULT_ADMIN_PASSCODE_CRED = {
+  iterations: 100_000,
+  saltHex: '9b2488cf16155fbe9b610edc4545a159',
+  hashHex: 'a5117babced100013aaea2e48f30c7cd14df0181058cc3dab5fa96d4363686dd',
+} as const;
+
+const DEFAULT_DELIVERY_PASSCODE_CRED = {
+  iterations: 100_000,
+  saltHex: '965e254d02f99f8925bac8a524a690ab',
+  hashHex: 'b70faa8ac15c2faff27ee28a76bdc1d00f09653515559db4b3cc22c6e8226af0',
+} as const;
+
+async function verifyAdminPasscodeCandidate(
+  passcode: string,
+  env: BackendEnv,
+  encryptionKeyMaterial: string
+): Promise<boolean> {
+  const envPasscode = getEnvAdminPasscode(env);
+  if (envPasscode) {
+    const [a, b] = await Promise.all([sha256Bytes(passcode), sha256Bytes(envPasscode)]);
+    if (constantTimeEqualBytes(a, b)) {
+      return true;
+    }
+  }
+
+  const storedEnvelope = await getClaimedAdminCredential(env);
+  if (storedEnvelope) {
+    try {
+      const storedCred = await decryptAES256GCM<ClaimedAdminHash>(
+        storedEnvelope,
+        encryptionKeyMaterial
+      );
+      const derived = await hashPasscodePBKDF2(
+        passcode,
+        storedCred.saltHex,
+        storedCred.iterations || 100_000
+      );
+      if (constantTimeEqualStrings(derived, storedCred.hashHex)) {
+        return true;
+      }
+    } catch {}
+  }
+
+  const defaultDerived = await hashPasscodePBKDF2(
+    passcode,
+    DEFAULT_ADMIN_PASSCODE_CRED.saltHex,
+    DEFAULT_ADMIN_PASSCODE_CRED.iterations
+  );
+  return constantTimeEqualStrings(defaultDerived, DEFAULT_ADMIN_PASSCODE_CRED.hashHex);
+}
+
+async function verifyDeliveryPasscodeCandidate(
+  passcode: string,
+  env: BackendEnv
+): Promise<boolean> {
+  const envPasscode = getEnvDeliveryPasscode(env);
+  if (envPasscode) {
+    const [a, b] = await Promise.all([sha256Bytes(passcode), sha256Bytes(envPasscode)]);
+    if (constantTimeEqualBytes(a, b)) {
+      return true;
+    }
+  }
+
+  const derived = await hashPasscodePBKDF2(
+    passcode,
+    DEFAULT_DELIVERY_PASSCODE_CRED.saltHex,
+    DEFAULT_DELIVERY_PASSCODE_CRED.iterations
+  );
+  return constantTimeEqualStrings(derived, DEFAULT_DELIVERY_PASSCODE_CRED.hashHex);
+}
 
 function generateDeliveryCode(length = 6): string {
   const bytes = new Uint8Array(length);
@@ -249,18 +322,10 @@ export async function handleApiRequest(
     if (pathname === '/api/admin/status' && method === 'GET') {
       const hasEnvPasscode = Boolean(getEnvAdminPasscode(env));
       const claimed = await getClaimedAdminCredential(env);
-      const claimSupported = await canClaimAdminPasscode(env);
-      const isConfigured = hasEnvPasscode || Boolean(claimed);
       return jsonOk({
         ok: true,
-        needsSetup: !isConfigured && claimSupported,
-        source: hasEnvPasscode
-          ? 'env'
-          : claimed
-          ? 'claimed'
-          : claimSupported
-          ? 'unconfigured'
-          : 'google_required',
+        needsSetup: false,
+        source: hasEnvPasscode ? 'env' : claimed ? 'claimed' : 'configured',
       });
     }
 
@@ -305,7 +370,7 @@ export async function handleApiRequest(
       return jsonOk({ ok: true, token, expiresInSeconds: 8 * 3600 });
     }
 
-    if (pathname === '/api/admin/login' && method === 'POST') {
+    if ((pathname === '/api/admin/login' || pathname === '/api/admin/verify-section') && method === 'POST') {
       const { encryptionKeyMaterial, sessionSecretMaterial } = resolveSecretsFailClosed(env);
       const body = await readJsonBody<{ passcode?: unknown }>(request, MAX_BYTES_DEFAULT);
       const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
@@ -313,41 +378,7 @@ export async function handleApiRequest(
         return jsonError(400, 'MISSING_PASSCODE', 'يرجى إدخال كلمة المرور أولاً.');
       }
 
-      const envPasscode = getEnvAdminPasscode(env);
-      let verified = false;
-
-      if (envPasscode) {
-        const [a, b] = await Promise.all([sha256Bytes(passcode), sha256Bytes(envPasscode)]);
-        verified = constantTimeEqualBytes(a, b);
-      } else {
-        const storedEnvelope = await getClaimedAdminCredential(env);
-        if (!storedEnvelope) {
-          const claimAllowed = await canClaimAdminPasscode(env);
-          return jsonError(
-            409,
-            'PASSCODE_NOT_CONFIGURED',
-            claimAllowed
-              ? 'لم يتم إعداد كلمة مرور الإدارة بعد.'
-              : 'يرجى تسجيل الدخول بحساب Google للإدارة.',
-            { needsSetup: claimAllowed }
-          );
-        }
-        try {
-          const storedCred = await decryptAES256GCM<ClaimedAdminHash>(
-            storedEnvelope,
-            encryptionKeyMaterial
-          );
-          const derived = await hashPasscodePBKDF2(
-            passcode,
-            storedCred.saltHex,
-            storedCred.iterations || 100_000
-          );
-          verified = constantTimeEqualStrings(derived, storedCred.hashHex);
-        } catch {
-          verified = false;
-        }
-      }
-
+      const verified = await verifyAdminPasscodeCandidate(passcode, env, encryptionKeyMaterial);
       if (!verified) {
         return jsonError(401, 'INVALID_PASSCODE', 'كلمة المرور غير صحيحة.');
       }
@@ -970,41 +1001,91 @@ export async function handleApiRequest(
       }
     }
 
-    // 6. Delivery Driver Lookup & Status Routes (Verified by Order Number + Secret Cipher)
+    // 6. Delivery Driver Access, Lookup & Status Routes (Verified by Delivery Passcode or Per-Order Code)
+    if (pathname === '/api/delivery/verify-access' && method === 'POST') {
+      resolveSecretsFailClosed(env);
+      const body = await readJsonBody<{ passcode?: unknown }>(request, MAX_BYTES_DEFAULT);
+      const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+      if (!passcode || passcode.length > 64) {
+        return jsonError(400, 'MISSING_PASSCODE', 'يرجى إدخال كلمة مرور الدليفري أولاً.');
+      }
+
+      const verified = await verifyDeliveryPasscodeCandidate(passcode, env);
+      if (!verified) {
+        return jsonError(401, 'INVALID_PASSCODE', 'كلمة مرور الدليفري غير صحيحة.');
+      }
+
+      return jsonOk({ ok: true });
+    }
+
     if (pathname === '/api/delivery/lookup' && method === 'POST') {
       const { encryptionKeyMaterial } = resolveSecretsFailClosed(env);
-      const body = await readJsonBody<{ orderNumber?: unknown; deliveryCode?: unknown }>(
-        request,
-        MAX_BYTES_DEFAULT
-      );
+      const body = await readJsonBody<{
+        orderNumber?: unknown;
+        deliveryPasscode?: unknown;
+        deliveryCode?: unknown;
+      }>(request, MAX_BYTES_DEFAULT);
       const rawNum = Number(String(body.orderNumber ?? '').replace(/\D/g, ''));
+      const rawPasscode =
+        typeof body.deliveryPasscode === 'string' ? body.deliveryPasscode.trim().slice(0, 64) : '';
       const rawCode =
         typeof body.deliveryCode === 'string' ? body.deliveryCode.trim().toUpperCase().slice(0, 24) : '';
 
-      if (!Number.isFinite(rawNum) || rawNum <= 0 || !rawCode) {
-        return jsonError(400, 'MISSING_DELIVERY_CREDENTIALS', 'يرجى إدخال رقم الطلب وشفرة التوصيل.');
-      }
-
-      const order = await lookupOrderForDelivery(env, encryptionKeyMaterial, rawNum, rawCode);
-      if (!order) {
+      if (!Number.isFinite(rawNum) || rawNum <= 0 || (!rawPasscode && !rawCode)) {
         return jsonError(
-          401,
-          'INVALID_DELIVERY_CREDENTIALS',
-          'رقم الطلب أو شفرة التوصيل غير صحيحة.'
+          400,
+          'MISSING_DELIVERY_CREDENTIALS',
+          'يرجى إدخال رقم الطلب وكلمة مرور الدليفري.'
         );
       }
 
-      return jsonOk({ ok: true, order });
+      const passcodeVerified = rawPasscode
+        ? await verifyDeliveryPasscodeCandidate(rawPasscode, env)
+        : false;
+
+      if (rawPasscode && !passcodeVerified && !rawCode) {
+        return jsonError(
+          401,
+          'INVALID_DELIVERY_CREDENTIALS',
+          'كلمة مرور الدليفري غير صحيحة.'
+        );
+      }
+
+      const lookup = await lookupOrderForDelivery(env, encryptionKeyMaterial, rawNum, {
+        passcodeVerified,
+        deliveryCode: rawCode,
+      });
+
+      if (lookup.status === 'not_found') {
+        return jsonError(
+          404,
+          'DELIVERY_ORDER_NOT_FOUND',
+          'لم يتم العثور على طلب بهذا الرقم، تأكد من رقم الطلب الصحيح.'
+        );
+      }
+
+      if (lookup.status !== 'ok') {
+        return jsonError(
+          401,
+          'INVALID_DELIVERY_CREDENTIALS',
+          'كلمة مرور الدليفري أو رمز التحقق غير صحيح.'
+        );
+      }
+
+      return jsonOk({ ok: true, order: lookup.order });
     }
 
     if (pathname === '/api/delivery/status' && method === 'POST') {
       const { encryptionKeyMaterial } = resolveSecretsFailClosed(env);
       const body = await readJsonBody<{
         orderNumber?: unknown;
+        deliveryPasscode?: unknown;
         deliveryCode?: unknown;
         status?: unknown;
       }>(request, MAX_BYTES_DEFAULT);
       const rawNum = Number(String(body.orderNumber ?? '').replace(/\D/g, ''));
+      const rawPasscode =
+        typeof body.deliveryPasscode === 'string' ? body.deliveryPasscode.trim().slice(0, 64) : '';
       const rawCode =
         typeof body.deliveryCode === 'string' ? body.deliveryCode.trim().toUpperCase().slice(0, 24) : '';
       const nextStatus = body.status;
@@ -1012,25 +1093,39 @@ export async function handleApiRequest(
       if (
         !Number.isFinite(rawNum) ||
         rawNum <= 0 ||
-        !rawCode ||
+        (!rawPasscode && !rawCode) ||
         (nextStatus !== 'on_the_way' && nextStatus !== 'delivered')
       ) {
         return jsonError(400, 'INVALID_DELIVERY_UPDATE', 'بيانات تحديث التوصيل غير صالحة.');
+      }
+
+      const passcodeVerified = rawPasscode
+        ? await verifyDeliveryPasscodeCandidate(rawPasscode, env)
+        : false;
+
+      if (rawPasscode && !passcodeVerified && !rawCode) {
+        return jsonError(
+          401,
+          'INVALID_DELIVERY_CREDENTIALS',
+          'كلمة مرور الدليفري غير صحيحة.'
+        );
       }
 
       const updated = await updateDeliveryOrderStatus(
         env,
         encryptionKeyMaterial,
         rawNum,
-        rawCode,
+        { passcodeVerified, deliveryCode: rawCode },
         nextStatus,
         ORDER_STATUS_LABELS[nextStatus] || nextStatus
       );
       if (!updated.ok) {
         return jsonError(
-          401,
-          'INVALID_DELIVERY_CREDENTIALS',
-          'تعذر التحقق من رقم الطلب والشفرة السرية.'
+          updated.reason === 'not_found' ? 404 : 401,
+          updated.reason === 'not_found' ? 'DELIVERY_ORDER_NOT_FOUND' : 'INVALID_DELIVERY_CREDENTIALS',
+          updated.reason === 'not_found'
+            ? 'تعذر العثور على هذا الطلب لتحديث حالته.'
+            : 'تعذر التحقق من صلاحية الدليفري.'
         );
       }
 

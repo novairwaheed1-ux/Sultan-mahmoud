@@ -44,6 +44,11 @@ export function getEnvAdminPasscode(env: BackendEnv): string | null {
   return raw.length > 0 ? raw : null;
 }
 
+export function getEnvDeliveryPasscode(env: BackendEnv): string | null {
+  const raw = typeof env.DELIVERY_PASSCODE === 'string' ? env.DELIVERY_PASSCODE.trim() : '';
+  return raw.length > 0 ? raw : null;
+}
+
 export interface SecretConfig {
   encryptionKeyMaterial: string;
   sessionSecretMaterial: string;

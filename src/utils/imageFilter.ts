@@ -196,6 +196,10 @@ export async function removeImageBackground(
  * Curated preset collection of guaranteed 100% transparent food models for Sultan Mahmud Restaurant
  */
 export const FOOD_PRESETS: { category: string; name: string; url: string }[] = [
+  { category: 'hero', name: 'بانر بروست السلطان', url: '/assets/aistudio/966512869_1495682295867806_3880038987795527022_n_4a35ca49.webp' },
+  { category: 'hero', name: 'بانر فراخ شواية', url: '/assets/aistudio/963173565_1614925246988630_4247248358411029287_n_8c3deab1.webp' },
+  { category: 'hero', name: 'بانر كريب فراخ', url: '/assets/aistudio/974326143_27941803292184327_7509074377931363543_n_d41d88c2.webp' },
+  { category: 'hero', name: 'بانر وجبات عربي', url: '/assets/aistudio/978939720_1652753399387108_594910129368514348_n_fef62e29.webp' },
   { category: 'shawarma', name: 'شاورما سوري صاج (2 قطعة)', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-3_9a77a2dd.webp' },
   { category: 'shawarma', name: 'ساندوتش شاورما فرنساوي', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-10_76af5a4c.webp' },
   { category: 'shawarma', name: 'شاورما فراخ جامبو رول', url: '/assets/aistudio/image_23a76cfc57ef_33634ce0.webp' },

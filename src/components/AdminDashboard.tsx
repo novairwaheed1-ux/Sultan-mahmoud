@@ -45,6 +45,13 @@ import {
   Copy,
   Navigation,
   ExternalLink,
+  ArrowUp,
+  ArrowDown,
+  Flame,
+  ArrowLeft,
+  Lock,
+  Unlock,
+  AlertCircle,
 } from 'lucide-react';
 import {
   APIProvider,
@@ -52,10 +59,15 @@ import {
   AdvancedMarker,
   Pin,
   useApiLoadingStatus,
+  useMap,
   APILoadingStatus,
 } from '@vis.gl/react-google-maps';
-import type { Category, MenuItem, Offer, OrderRecord, SiteSettings } from '../types';
-import { DEFAULT_CATEGORIES } from '../data/storeDefaults';
+import type { Category, HeroSlideConfig, MenuItem, Offer, OrderRecord, SiteSettings } from '../types';
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_HERO_SLIDES,
+  DEFAULT_SITE_SETTINGS,
+} from '../data/storeDefaults';
 import {
   addMenuItem,
   updateMenuItem,
@@ -82,10 +94,15 @@ import {
   ensureCategoriesAndSettingsSeeded,
 } from '../lib/storefrontDbService';
 import { updateStoredOrderStatus, updateStoredOrderPaymentStatus } from '../utils/orderStorage';
-import { logoutAdmin, getAdminBearerToken } from '../utils/adminAuth';
+import {
+  logoutAdmin,
+  getAdminBearerToken,
+  verifySectionPasscode,
+  verifyDeliveryMapPasscode,
+} from '../utils/adminAuth';
 import { matchesArabicSearch } from '../utils/arabicSearch';
 import { isOfferCurrentlyValid } from '../utils/pricing';
-import { compressBannerImage } from '../utils/imageFilter';
+import { compressBannerImage, FOOD_PRESETS } from '../utils/imageFilter';
 import {
   RESTAURANT_DEFAULT_CENTER,
   buildDeliveryPortalUrl,
@@ -104,8 +121,33 @@ type AdminTab =
   | 'reviews'
   | 'settings';
 
+const LOCKED_ADMIN_TABS: ReadonlySet<AdminTab> = new Set([
+  'overview',
+  'orders',
+  'delivery_map',
+  'menu',
+  'categories',
+  'offers',
+  'reviews',
+  'settings',
+]);
+
 const ADMIN_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 const ADMIN_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
+
+function AdminMapCenterSync({ lat, lng }: { lat: number; lng: number }) {
+  const map = useMap();
+  const lastRef = React.useRef('');
+  React.useEffect(() => {
+    if (!map) return;
+    const k = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+    if (lastRef.current !== k) {
+      lastRef.current = k;
+      map.panTo({ lat, lng });
+    }
+  }, [map, lat, lng]);
+  return null;
+}
 
 function AdminOrdersMapInner({
   deliveryOrders,
@@ -147,13 +189,14 @@ function AdminOrdersMapInner({
     <GoogleMap
       mapId="DEMO_MAP_ID"
       internalUsageAttributionIds={ADMIN_ATTRIBUTION_IDS}
-      center={center}
+      defaultCenter={center}
       defaultZoom={13}
       gestureHandling="greedy"
       streetViewControl={false}
       mapTypeControl={false}
       style={{ width: '100%', height: '100%' }}
     >
+      <AdminMapCenterSync lat={center.lat} lng={center.lng} />
       {mappedOrders.map((ord) => {
         const isSelected = selected?.id === ord.id;
         return (
@@ -201,10 +244,10 @@ const CATEGORY_IMAGE_OPTIONS = [
   { label: 'قنابل السلطان (الجديدة)', url: '/assets/aistudio/Unknown-24_58cf0b45.webp' },
   { label: 'شاورما بالوزن (الجديدة)', url: '/assets/aistudio/Unknown-12_694dfbcf.webp' },
   { label: 'الإضافات والمقبلات (الجديدة)', url: '/assets/aistudio/image_8f1c97db7d36_e6e678c8.webp' },
-  { label: 'المشروبات', url: '/dishes/drinks_category.webp' },
-  { label: 'بانر عرض البروستد (15%)', url: '/assets/aistudio/961467704_2398692470957866_1778485522576757821_n_e068f35c.webp' },
-  { label: 'بانر عرض الفراخ الشواية (20%)', url: '/assets/aistudio/961467860_2257614698492051_6168521273548160917_n_224dfb5e.webp' },
-  { label: 'بانر عرض الكريب (2+1 هدية)', url: '/assets/aistudio/938936925_4622537028063283_7038378613785931126_n_81f9b104.webp' },
+  { label: 'المشروبات', url: '/dishes/drink_cola.webp' },
+  { label: 'بانر عرض البروستد', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food-5_086a51ee.webp' },
+  { label: 'بانر عرض الفراخ الشواية', url: '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp' },
+  { label: 'بانر عرض الكريب', url: '/assets/aistudio/Unknown-14_70521bd2.webp' },
 ];
 
 function cleanInvoiceDisplay(ord: any): string {
@@ -242,6 +285,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   embeddedMode = false,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [unlockedSections, setUnlockedSections] = useState<Partial<Record<AdminTab, boolean>>>({});
+  const [sectionPasswordInput, setSectionPasswordInput] = useState('');
+  const [showSectionPassword, setShowSectionPassword] = useState(false);
+  const [sectionUnlockError, setSectionUnlockError] = useState('');
+  const [isUnlockingSection, setIsUnlockingSection] = useState(false);
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [updatingPaymentOrderId, setUpdatingPaymentOrderId] = useState<string | null>(null);
@@ -319,9 +367,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [settingsForm, setSettingsForm] = useState<SiteSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<any | null>(null);
+  const [activeHeroSlideIdx, setActiveHeroSlideIdx] = useState(0);
+  const [isUploadingHeroImage, setIsUploadingHeroImage] = useState(false);
+  const [showHeroPresetPicker, setShowHeroPresetPicker] = useState(false);
+  const heroFileInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setSettingsForm(settings);
+    setSettingsForm({
+      ...DEFAULT_SITE_SETTINGS,
+      ...settings,
+      heroSlides:
+        Array.isArray(settings?.heroSlides) && settings.heroSlides.length > 0
+          ? settings.heroSlides
+          : DEFAULT_HERO_SLIDES,
+    });
   }, [settings]);
 
   useEffect(() => {
@@ -415,13 +474,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const validOffersCount = offers.filter((o) => isOfferCurrentlyValid(o)).length;
     const visibleCategoriesCount = sortedCategories.filter((c) => c.visible !== false).length;
 
-    // Top ordered dishes
+    // Top ordered dishes strictly from real non-cancelled orders (un-ordered items display explicit zeros)
     const countsMap = new Map<string, { name: string; count: number; revenue: number }>();
     for (const ord of validOrders) {
       const items = Array.isArray(ord.items) ? ord.items : [];
       for (const it of items) {
-        const key = it.menuItemId || it.name;
-        const qty = Number(it.quantity) || 1;
+        const key = String(it.menuItemId || it.name || '').trim();
+        if (!key) continue;
+        const qty = Number(it.quantity) || 0;
         const lineRev = (Number(it.price) || 0) * qty;
         const prev = countsMap.get(key) || { name: it.name || 'صنف', count: 0, revenue: 0 };
         countsMap.set(key, {
@@ -431,12 +491,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         });
       }
     }
-    const topDishes = Array.from(countsMap.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
+
+    const orderedDishes = Array.from(countsMap.values()).sort(
+      (a, b) => b.count - a.count || b.revenue - a.revenue
+    );
+
+    const zeroFilledDishes = [...orderedDishes];
+    if (zeroFilledDishes.length < 5) {
+      const seenNames = new Set(zeroFilledDishes.map((d) => d.name));
+      for (const item of menuItems) {
+        if (zeroFilledDishes.length >= 5) break;
+        if (!countsMap.has(item.id) && !seenNames.has(item.name)) {
+          zeroFilledDishes.push({ name: item.name, count: 0, revenue: 0 });
+          seenNames.add(item.name);
+        }
+      }
+    }
+
+    const topDishes = zeroFilledDishes.slice(0, 5);
 
     return {
       totalOrders: liveOrders.length,
+      validOrdersCount: validOrders.length,
       totalRevenue,
       todayOrdersCount: todayOrders.length,
       todayRevenue,
@@ -446,7 +522,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       visibleCategoriesCount,
       topDishes,
     };
-  }, [liveOrders, offers, sortedCategories]);
+  }, [liveOrders, offers, sortedCategories, menuItems]);
 
   // Filtered Menu Items
   const filteredItems = useMemo(() => {
@@ -802,19 +878,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  // Site Settings Handler
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Site Settings & Hero Slide Editor Handlers
+  const heroSlidesList: HeroSlideConfig[] =
+    Array.isArray(settingsForm.heroSlides) && settingsForm.heroSlides.length > 0
+      ? settingsForm.heroSlides
+      : DEFAULT_HERO_SLIDES;
+  const safeHeroSlideIdx = Math.min(activeHeroSlideIdx, Math.max(0, heroSlidesList.length - 1));
+  const activeHeroSlide = heroSlidesList[safeHeroSlideIdx] || heroSlidesList[0];
+
+  const updateHeroSlide = (index: number, patch: Partial<HeroSlideConfig>) => {
+    setSettingsForm((prev) => {
+      const baseSlides =
+        Array.isArray(prev.heroSlides) && prev.heroSlides.length > 0
+          ? prev.heroSlides
+          : DEFAULT_HERO_SLIDES;
+      const nextSlides = baseSlides.map((sl, i) => (i === index ? { ...sl, ...patch } : sl));
+      return {
+        ...prev,
+        heroImage: nextSlides[0]?.image || prev.heroImage,
+        heroSlides: nextSlides,
+      };
+    });
+  };
+
+  const handleHeroImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingHeroImage(true);
+    try {
+      const compressed = await compressBannerImage(file, 1200, 130000);
+      updateHeroSlide(safeHeroSlideIdx, { image: compressed });
+      showToast('تم رفع وضغط صورة الهيرو بنجاح — اضغط حفظ لنشرها في الموقع', 'success');
+    } catch {
+      showToast('تعذر معالجة الصورة المختارة، جرّب صورة أخرى أو رابطاً مباشراً', 'error');
+    } finally {
+      setIsUploadingHeroImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddHeroSlide = () => {
+    if (heroSlidesList.length >= 5) {
+      showToast('الحد الأقصى المتاح هو 5 شرائح في الهيرو الرئيسي', 'info');
+      return;
+    }
+    const newSlide: HeroSlideConfig = {
+      id: `hero-slide-${Date.now()}`,
+      image: DEFAULT_HERO_SLIDES[heroSlidesList.length % DEFAULT_HERO_SLIDES.length].image,
+      badge: 'عرض جديد',
+      headline: 'عنوان العرض الجديد في مطعم السلطان محمود السوري',
+      subline: 'تجهيز طازج على الفحم وتوصيل سريع في ديروط',
+      targetCategoryId: null,
+    };
+    const nextSlides = [...heroSlidesList, newSlide];
+    setSettingsForm((prev) => ({
+      ...prev,
+      heroSlides: nextSlides,
+    }));
+    setActiveHeroSlideIdx(nextSlides.length - 1);
+    showToast('تمت إضافة شريحة هيرو جديدة، عدّل النص والصورة ثم اضغط حفظ', 'info');
+  };
+
+  const handleDeleteHeroSlide = (index: number) => {
+    if (heroSlidesList.length <= 1) {
+      showToast('يجب الإبقاء على شريحة واحدة على الأقل في الهيرو الرئيسي', 'info');
+      return;
+    }
+    const nextSlides = heroSlidesList.filter((_, i) => i !== index);
+    setSettingsForm((prev) => ({
+      ...prev,
+      heroImage: nextSlides[0]?.image || prev.heroImage,
+      heroSlides: nextSlides,
+    }));
+    setActiveHeroSlideIdx(Math.max(0, Math.min(safeHeroSlideIdx, nextSlides.length - 1)));
+  };
+
+  const handleMoveHeroSlide = (index: number, delta: -1 | 1) => {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= heroSlidesList.length) return;
+    const nextSlides = [...heroSlidesList];
+    const temp = nextSlides[index];
+    nextSlides[index] = nextSlides[targetIdx];
+    nextSlides[targetIdx] = temp;
+    setSettingsForm((prev) => ({
+      ...prev,
+      heroImage: nextSlides[0]?.image || prev.heroImage,
+      heroSlides: nextSlides,
+    }));
+    setActiveHeroSlideIdx(targetIdx);
+  };
+
+  const handleResetDefaultHeroSlides = () => {
+    setSettingsForm((prev) => ({
+      ...prev,
+      heroImage: DEFAULT_HERO_SLIDES[0].image,
+      heroSlides: DEFAULT_HERO_SLIDES,
+    }));
+    setActiveHeroSlideIdx(0);
+    showToast('تمت استعادة شرائح الهيرو الافتراضية — اضغط حفظ لتأكيد التعديل', 'info');
+  };
+
+  const saveSettingsNow = async () => {
     setSavingSettings(true);
     try {
       await saveSiteSettingsToFirestore(settingsForm);
       await syncPricingToServer(menuItems, categories, offers, settingsForm);
-      showToast('تم حفظ إعدادات ومحتوى الموقع ونشرها لجميع المتصفحات', 'success');
+      showToast('تم حفظ إعدادات وشرائح الهيرو ونشرها لجميع المتصفحات', 'success');
     } catch {
       showToast('تعذر حفظ إعدادات الموقع', 'error');
     } finally {
       setSavingSettings(false);
     }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveSettingsNow();
   };
 
   // Payment Verification & Reviews Moderation Handlers
@@ -911,7 +1090,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleSelectTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    setSectionPasswordInput('');
+    setSectionUnlockError('');
+    setShowSectionPassword(false);
+  };
+
+  const handleUnlockActiveSection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedPass = sectionPasswordInput.trim();
+    if (!trimmedPass) {
+      setSectionUnlockError(
+        activeTab === 'delivery_map'
+          ? 'يرجى إدخال كلمة مرور الدليفري أولاً.'
+          : 'يرجى إدخال كلمة مرور القسم أولاً.'
+      );
+      return;
+    }
+    setIsUnlockingSection(true);
+    setSectionUnlockError('');
+    const result =
+      activeTab === 'delivery_map'
+        ? await verifyDeliveryMapPasscode(trimmedPass)
+        : await verifySectionPasscode(trimmedPass);
+    setIsUnlockingSection(false);
+    if (!result.ok) {
+      setSectionUnlockError(result.error || 'كلمة المرور غير صحيحة، حاول مرة أخرى.');
+      return;
+    }
+    setUnlockedSections((prev) => ({ ...prev, [activeTab]: true }));
+    setSectionPasswordInput('');
+    setShowSectionPassword(false);
+    const label = tabsMeta.find((t) => t.id === activeTab)?.label || '';
+    showToast(`تم فتح قسم "${label}" بنجاح`, 'success');
+  };
+
+  const handleLockSection = (tab: AdminTab) => {
+    setUnlockedSections((prev) => ({ ...prev, [tab]: false }));
+    setSectionPasswordInput('');
+    setSectionUnlockError('');
+  };
+
   const handleLogout = () => {
+    setUnlockedSections({});
+    setSectionPasswordInput('');
     logoutAdmin();
     onClose();
   };
@@ -932,10 +1155,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'settings', label: 'محتوى الموقع', icon: <Settings className="w-4 h-4" /> },
   ];
 
+  const isCurrentTabProtected = LOCKED_ADMIN_TABS.has(activeTab);
+  const isCurrentTabLocked = isCurrentTabProtected && !unlockedSections[activeTab];
+  const activeTabMeta = tabsMeta.find((t) => t.id === activeTab);
+
   const reviewsAvgRating =
     reviews.length > 0
-      ? (reviews.reduce((sum, r) => sum + (Number(r.rating) || 5), 0) / reviews.length).toFixed(1)
-      : '5.0';
+      ? (reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviews.length).toFixed(1)
+      : '0.0';
 
   return (
     <div
@@ -993,6 +1220,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={() => {
+              if (!unlockedSections.menu) {
+                handleSelectTab('menu');
+                showToast('أدخل كلمة مرور قسم المنتجات أولاً لإضافة صنف جديد', 'info');
+                return;
+              }
               setEditingDish(null);
               setIsDishModalOpen(true);
             }}
@@ -1029,11 +1261,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <aside className="shrink-0 bg-[#16171B] border-b lg:border-b-0 lg:border-l border-white/[0.08] lg:w-64 p-2.5 sm:p-3 flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
           {tabsMeta.map((tab) => {
             const active = activeTab === tab.id;
+            const requiresPass = LOCKED_ADMIN_TABS.has(tab.id);
+            const isTabUnlocked = Boolean(unlockedSections[tab.id]);
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectTab(tab.id)}
                 className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
                   active
                     ? 'bg-[#D92B2B] text-white border-red-400/50'
@@ -1044,15 +1278,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {tab.icon}
                   <span>{tab.label}</span>
                 </span>
-                {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
-                      active ? 'bg-black/25 text-white' : 'bg-[#23252C] text-[#BDBDBD]'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
+                <span className="flex items-center gap-1.5">
+                  {requiresPass && (
+                    isTabUnlocked ? (
+                      <Unlock
+                        className={`w-3.5 h-3.5 ${active ? 'text-emerald-200' : 'text-emerald-400'}`}
+                      />
+                    ) : (
+                      <Lock
+                        className={`w-3.5 h-3.5 ${active ? 'text-white/90' : 'text-[#8E8E8E]'}`}
+                      />
+                    )
+                  )}
+                  {typeof tab.badge === 'number' && (
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
+                        active ? 'bg-black/25 text-white' : 'bg-[#23252C] text-[#BDBDBD]'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}
@@ -1060,6 +1307,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* Scrollable Workspace */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          {/* Per-Section Password Gate UI */}
+          {isCurrentTabLocked ? (
+            <div className="min-h-[60vh] flex items-center justify-center py-6">
+              <form
+                onSubmit={handleUnlockActiveSection}
+                className="w-full max-w-md bg-[#16171B] border border-white/[0.1] rounded-3xl p-6 sm:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-5 relative overflow-hidden"
+              >
+                <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#D92B2B] to-transparent" />
+
+                <div className="flex flex-col items-center text-center space-y-2.5">
+                  <div className="w-14 h-14 rounded-2xl bg-[#D92B2B]/15 border border-red-500/35 flex items-center justify-center text-red-400">
+                    <Lock className="w-7 h-7" />
+                  </div>
+                  <h2 className="text-lg font-extrabold text-white">
+                    قسم "{activeTabMeta?.label}" مقفل بكلمة مرور
+                  </h2>
+                  <p className="text-xs text-[#BDBDBD] leading-relaxed max-w-xs">
+                    {activeTab === 'delivery_map'
+                      ? 'أدخل كلمة مرور الدليفري لفتح قسم مواقع الطلبات ومتابعة خرائط التوصيل.'
+                      : `أدخل كلمة مرور الإدارة لفتح قسم ${activeTabMeta?.label} والوصول إلى بياناته وتعديلاته.`}
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5 mr-1">
+                      {activeTab === 'delivery_map' ? 'كلمة مرور الدليفري' : 'كلمة مرور القسم'}
+                    </label>
+                    <div className="relative flex items-center">
+                      <div className="absolute right-3 text-red-400 pointer-events-none">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <input
+                        type={showSectionPassword ? 'text' : 'password'}
+                        inputMode="numeric"
+                        autoFocus
+                        dir="ltr"
+                        value={sectionPasswordInput}
+                        onChange={(e) => {
+                          setSectionPasswordInput(e.target.value);
+                          if (sectionUnlockError) setSectionUnlockError('');
+                        }}
+                        placeholder={
+                          activeTab === 'delivery_map'
+                            ? 'أدخل كلمة مرور الدليفري...'
+                            : 'أدخل كلمة مرور الإدارة...'
+                        }
+                        className="w-full bg-[#111113] border border-white/[0.12] focus:border-[#D92B2B] focus:ring-2 focus:ring-red-500/20 text-white placeholder-[#707070] rounded-xl pr-10 pl-11 py-3 text-sm font-mono font-bold text-center tracking-widest outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSectionPassword((prev) => !prev)}
+                        aria-label={showSectionPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                        className="absolute left-3 text-[#8E8E8E] hover:text-white p-1 cursor-pointer"
+                      >
+                        {showSectionPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {sectionUnlockError && (
+                    <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-bold">
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>{sectionUnlockError}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isUnlockingSection}
+                    className="w-full h-11 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:opacity-60 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    <span>{isUnlockingSection ? 'جاري التحقق...' : `فتح قسم ${activeTabMeta?.label}`}</span>
+                  </button>
+                </div>
+
+                <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px]">
+                  {activeTab !== 'delivery_map' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTab('delivery_map')}
+                      className="text-emerald-400 hover:underline font-bold cursor-pointer"
+                    >
+                      الانتقال لمواقع الطلبات (بكلمة مرور الدليفري)
+                    </button>
+                  ) : (
+                    <span className="text-[#9E9E9E] font-medium">
+                      مخصص للدليفري عبر كلمة مرور التوصيل الخاصة
+                    </span>
+                  )}
+                  <span className="text-[#8E8E8E] font-semibold">جميع الأقسام محمية</span>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <>
+              {isCurrentTabProtected && (
+                <div className="max-w-6xl flex flex-wrap items-center justify-between gap-2 bg-[#16171B] border border-emerald-500/25 rounded-2xl px-4 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-300 font-bold">
+                    <Unlock className="w-4 h-4 shrink-0" />
+                    <span>تم فتح قسم "{activeTabMeta?.label}" بنجاح</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleLockSection(activeTab)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#23252C] hover:bg-[#D92B2B] text-[#E0E0E0] hover:text-white border border-white/10 text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>قفل هذا القسم</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
           {/* ================= TAB 1: OVERVIEW ================= */}
           {activeTab === 'overview' && (
             <div className="space-y-6 max-w-6xl">
@@ -1144,26 +1507,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Top Dishes */}
+                {/* Top Dishes (Strict real order counts & explicit zeros when un-ordered) */}
                 <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-red-400" />
-                      <span>أكثر الأصناف طلباً</span>
-                    </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                        <TrendingUp className="w-4 h-4 text-red-400" />
+                        <span>أكثر الأصناف طلباً</span>
+                      </h2>
+                      <p className="text-[11px] text-[#8E8E8E] mt-0.5">
+                        إجمالي المبيعات: <strong className="text-emerald-400">{overviewStats.totalRevenue.toLocaleString()} ج.م</strong> ({overviewStats.validOrdersCount} طلب فعلي)
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('menu')}
-                      className="text-xs text-red-400 hover:underline cursor-pointer"
+                      onClick={() => handleSelectTab('menu')}
+                      className="text-xs text-red-400 hover:underline cursor-pointer shrink-0"
                     >
                       عرض المنيو
                     </button>
                   </div>
 
+                  {overviewStats.validOrdersCount === 0 && (
+                    <div className="px-3.5 py-2 rounded-xl bg-[#16171B] border border-white/[0.06] text-[11px] text-[#BDBDBD] flex items-center justify-between">
+                      <span>الطلبات المسجلة: 0</span>
+                      <span className="font-bold text-white">المبيعات: 0 ج.م</span>
+                    </div>
+                  )}
+
                   {overviewStats.topDishes.length === 0 ? (
-                    <p className="text-xs text-[#8E8E8E] py-6 text-center">
-                      ستظهر إحصائيات أكثر الأصناف طلباً فور تسجيل الطلبات
-                    </p>
+                    <div className="text-xs text-[#8E8E8E] py-6 text-center space-y-1">
+                      <p className="font-bold text-white">0 طلب • المبيعات 0 ج.م</p>
+                      <p>لا توجد طلبات مسجلة حتى الآن</p>
+                    </div>
                   ) : (
                     <div className="space-y-2.5">
                       {overviewStats.topDishes.map((d, idx) => (
@@ -1177,9 +1553,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </span>
                             <span className="text-xs font-bold text-white truncate">{d.name}</span>
                           </div>
-                          <div className="flex items-center gap-3 text-xs shrink-0">
-                            <span className="text-[#BDBDBD]">{d.count} طلب</span>
-                            <span className="font-bold text-emerald-400">{d.revenue} ج.م</span>
+                          <div className="flex items-center gap-3 text-xs shrink-0 tabular-nums">
+                            <span className={d.count === 0 ? 'text-[#8E8E8E]' : 'text-[#BDBDBD]'}>
+                              {d.count} طلب
+                            </span>
+                            <span className={`font-bold ${d.revenue === 0 ? 'text-[#8E8E8E]' : 'text-emerald-400'}`}>
+                              {d.revenue} ج.م
+                            </span>
                           </div>
                         </div>
                       ))}
@@ -1196,7 +1576,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </h2>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('orders')}
+                      onClick={() => handleSelectTab('orders')}
                       className="text-xs text-red-400 hover:underline cursor-pointer"
                     >
                       إدارة جميع الطلبات
@@ -2435,14 +2815,339 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* ================= TAB 6: SITE CONTENT & SETTINGS ================= */}
           {activeTab === 'settings' && (
             <form onSubmit={handleSaveSettings} className="space-y-5 max-w-4xl">
+              {/* Visual No-Code Hero Slide Editor */}
+              <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+                  <div>
+                    <h2 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-red-400" />
+                      <span>تعديل صور وكلام الهيرو الرئيسي (بدون أي كود)</span>
+                    </h2>
+                    <p className="text-[11.5px] text-[#BDBDBD] mt-0.5">
+                      اختر أي شريحة، غيّر صورتها برفع صورة من جهازك أو من صور المطعم، وعدّل الكلام الظاهر فوقها فوراً.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleResetDefaultHeroSlides}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#23252C] hover:bg-[#2C2F38] border border-white/10 text-[11px] font-bold text-[#E0E0E0] cursor-pointer transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>الافتراضي</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddHeroSlide}
+                      disabled={heroSlidesList.length >= 5}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] disabled:opacity-45 text-white text-[11px] font-extrabold cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>شريحة جديدة ({heroSlidesList.length}/5)</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Slide Selector Bar */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {heroSlidesList.map((sl, idx) => {
+                    const isSelected = idx === safeHeroSlideIdx;
+                    const slideCategoryLabel =
+                      sortedCategories.find((c) => c.id === sl.targetCategoryId)?.name || 'بانر مصمم';
+                    return (
+                      <button
+                        key={sl.id || idx}
+                        type="button"
+                        onClick={() => setActiveHeroSlideIdx(idx)}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-right transition-all cursor-pointer max-w-[210px] ${
+                          isSelected
+                            ? 'bg-[#241315] border-[#D92B2B] text-white shadow-sm'
+                            : 'bg-[#111113] border-white/[0.08] text-[#BDBDBD] hover:border-white/25 hover:text-white'
+                        }`}
+                      >
+                        <img
+                          src={sl.image}
+                          alt={sl.headline || slideCategoryLabel}
+                          className="w-12 h-6 rounded-lg object-cover bg-[#F7F1E5] shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="block text-[10px] font-extrabold text-red-400">
+                            شريحة {idx + 1}
+                          </span>
+                          <span className="block text-[11px] font-bold truncate">
+                            {sl.headline || slideCategoryLabel}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Live Visual Hero Preview */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-[#BDBDBD]">
+                    <span className="font-bold text-white">
+                      معاينة حية للشريحة {safeHeroSlideIdx + 1} كما يراها العميل
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveHeroSlide(safeHeroSlideIdx, -1)}
+                        disabled={safeHeroSlideIdx === 0}
+                        title="تقديم الشريحة"
+                        className="p-1.5 rounded-lg bg-[#111113] border border-white/10 text-[#BDBDBD] hover:text-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveHeroSlide(safeHeroSlideIdx, 1)}
+                        disabled={safeHeroSlideIdx >= heroSlidesList.length - 1}
+                        title="تأخير الشريحة"
+                        className="p-1.5 rounded-lg bg-[#111113] border border-white/10 text-[#BDBDBD] hover:text-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHeroSlide(safeHeroSlideIdx)}
+                        disabled={heroSlidesList.length <= 1}
+                        title="حذف هذه الشريحة"
+                        className="p-1.5 rounded-lg bg-red-950/50 border border-red-500/30 text-red-300 hover:bg-red-900/70 disabled:opacity-35 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#F7F1E5] aspect-[2.36/1]">
+                    <img
+                      src={activeHeroSlide.image}
+                      alt={activeHeroSlide.headline || 'معاينة الهيرو'}
+                      className="w-full h-full object-cover object-center"
+                    />
+                    {activeHeroSlide.headline?.trim() || activeHeroSlide.subline?.trim() ? (
+                      <>
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#111113]/92 via-[#111113]/30 to-transparent" />
+                        <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6 flex flex-wrap items-end justify-between gap-3">
+                          <div className="space-y-1.5 max-w-xl">
+                            {activeHeroSlide.badge?.trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D92B2B] text-white text-[11px] font-extrabold shadow">
+                                <Flame className="w-3.5 h-3.5" />
+                                <span>{activeHeroSlide.badge}</span>
+                              </span>
+                            )}
+                            {activeHeroSlide.headline?.trim() && (
+                              <h3 className="text-base sm:text-xl font-extrabold text-white drop-shadow leading-snug">
+                                {activeHeroSlide.headline}
+                              </h3>
+                            )}
+                            {activeHeroSlide.subline?.trim() && (
+                              <p className="text-[11px] sm:text-xs text-[#E5E5E5]/90 font-medium line-clamp-2">
+                                {activeHeroSlide.subline}
+                              </p>
+                            )}
+                          </div>
+                          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D92B2B] text-white text-xs font-extrabold shadow shrink-0">
+                            <span>اطلب العرض الآن</span>
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="absolute bottom-2 left-2 sm:bottom-3.5 sm:left-4 flex items-center gap-1.5 sm:gap-2">
+                        {activeHeroSlide.badge?.trim() && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111113]/85 text-white border border-white/15 text-[10px] sm:text-xs font-extrabold shadow">
+                            <Flame className="w-3.5 h-3.5 text-[#EF4444]" />
+                            <span>{activeHeroSlide.badge}</span>
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D92B2B] text-white text-[10px] sm:text-xs font-extrabold shadow">
+                          <span>اطلب العرض الآن</span>
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Image Upload + Gallery Presets + Custom URL */}
+                <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#E0E0E0]">
+                      صورة الشريحة رقم {safeHeroSlideIdx + 1}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={heroFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleHeroImageUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => heroFileInputRef.current?.click()}
+                        disabled={isUploadingHeroImage}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#D92B2B] hover:bg-[#EF4444] text-white text-xs font-bold cursor-pointer disabled:opacity-60 transition-colors"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {isUploadingHeroImage
+                            ? 'جاري تجهيز وضغط الصورة...'
+                            : 'رفع صورة من الجهاز / الموبايل'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowHeroPresetPicker((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#23252C] hover:bg-[#2E313A] border border-white/10 text-xs font-bold text-white cursor-pointer transition-colors"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-red-400" />
+                        <span>
+                          {showHeroPresetPicker ? 'إخفاء صور المطعم' : 'اختيار من صور المطعم'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {showHeroPresetPicker && (
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 max-h-48 overflow-y-auto p-2 rounded-xl bg-[#16171B] border border-white/[0.06]">
+                      {FOOD_PRESETS.slice(0, 30).map((preset) => (
+                        <button
+                          key={preset.url}
+                          type="button"
+                          onClick={() => {
+                            updateHeroSlide(safeHeroSlideIdx, { image: preset.url });
+                            setShowHeroPresetPicker(false);
+                          }}
+                          className={`group/preset rounded-xl overflow-hidden border p-1 text-center cursor-pointer transition-all ${
+                            activeHeroSlide.image === preset.url
+                              ? 'border-[#D92B2B] bg-[#241315]'
+                              : 'border-white/[0.08] bg-[#111113] hover:border-white/25'
+                          }`}
+                        >
+                          <img
+                            src={preset.url}
+                            alt={preset.name}
+                            className="w-full h-14 object-cover rounded-lg mb-1"
+                          />
+                          <span className="block text-[9.5px] text-[#E0E0E0] font-semibold truncate">
+                            {preset.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] text-[#9E9E9E] mb-1">
+                      أو لصق رابط صورة مباشر (اختياري)
+                    </label>
+                    <input
+                      type="text"
+                      value={activeHeroSlide.image}
+                      onChange={(e) => updateHeroSlide(safeHeroSlideIdx, { image: e.target.value })}
+                      placeholder="https://... أو /assets/aistudio/..."
+                      className="w-full bg-[#16171B] border border-white/[0.08] focus:border-[#D92B2B] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+
+                {/* Text & Target Category Fields */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      نص الشارة الحمراء فوق العنوان (مثلاً: خصم 15%)
+                    </label>
+                    <input
+                      type="text"
+                      value={activeHeroSlide.badge}
+                      onChange={(e) => updateHeroSlide(safeHeroSlideIdx, { badge: e.target.value })}
+                      placeholder="مثال: خصم 15% أو عرض اليوم"
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      عند ضغط العميل على الصورة يفتح قسم
+                    </label>
+                    <select
+                      value={activeHeroSlide.targetCategoryId || ''}
+                      onChange={(e) =>
+                        updateHeroSlide(safeHeroSlideIdx, {
+                          targetCategoryId: e.target.value || null,
+                        })
+                      }
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none cursor-pointer"
+                    >
+                      <option value="">كل المنيو / الطلب المباشر</option>
+                      {sortedCategories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      العنوان الرئيسي فوق الصورة (اختياري — اتركه فارغاً للبانر المصمم)
+                    </label>
+                    <input
+                      type="text"
+                      value={activeHeroSlide.headline}
+                      onChange={(e) =>
+                        updateHeroSlide(safeHeroSlideIdx, { headline: e.target.value })
+                      }
+                      placeholder="اتركه فارغاً للبانر الجاهز أو اكتب عنواناً فوق الصورة..."
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
+                      الكلام التوضيحي أسفل العنوان
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={activeHeroSlide.subline}
+                      onChange={(e) =>
+                        updateHeroSlide(safeHeroSlideIdx, { subline: e.target.value })
+                      }
+                      placeholder="اكتب الوصف القصير الذي يظهر تحت العنوان فوق الصورة..."
+                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Quick Hero Save Row */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                  <span className="text-[11px] text-[#9E9E9E]">
+                    التعديلات تظهر فوراً في الصفحة الرئيسية بمجرد الضغط على حفظ ونشر.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void saveSettingsNow()}
+                    disabled={savingSettings}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-xs cursor-pointer transition-colors"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>{savingSettings ? 'جاري النشر...' : 'حفظ ونشر الهيرو الآن'}</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="bg-[#1B1C20] border border-white/[0.08] rounded-2xl p-5 space-y-4">
                 <h2 className="text-sm font-bold text-white border-b border-white/[0.06] pb-3">
-                  محتوى قسم الهيرو الرئيسي
+                  محتوى الهيرو الافتراضي والوصف العام
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
-                      العنوان الرئيسي للهيرو
+                      العنوان العام لقسم الهيرو
                     </label>
                     <input
                       type="text"
@@ -2455,7 +3160,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
-                      النص الفرعي للهيرو
+                      الوصف العام للهيرو
                     </label>
                     <textarea
                       rows={2}
@@ -2465,49 +3170,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                       className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none resize-none"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
-                      رابط صورة الهيرو
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.heroImage}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, heroImage: e.target.value }))
-                      }
-                      className="w-full bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-                      dir="ltr"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-[#E0E0E0] mb-1.5">
-                      نص شارة العرض في الهيرو
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={settingsForm.heroOfferEnabled}
-                        onChange={(e) =>
-                          setSettingsForm((prev) => ({
-                            ...prev,
-                            heroOfferEnabled: e.target.checked,
-                          }))
-                        }
-                        className="w-4 h-4 accent-[#D92B2B] cursor-pointer"
-                      />
-                      <input
-                        type="text"
-                        value={settingsForm.heroOfferBadgeText}
-                        onChange={(e) =>
-                          setSettingsForm((prev) => ({
-                            ...prev,
-                            heroOfferBadgeText: e.target.value,
-                          }))
-                        }
-                        className="flex-1 bg-[#111113] border border-white/[0.1] focus:border-[#D92B2B] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -2671,6 +3333,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </form>
+          )}
+            </>
           )}
         </main>
       </div>

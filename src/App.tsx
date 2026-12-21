@@ -23,6 +23,7 @@ import {
   ShoppingCart,
   Store,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import Header from './components/Header';
 import HeroSection from './components/HeroSection';
@@ -43,6 +44,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import DeliveryPortal from './components/DeliveryPortal';
 import {
   createOrderLocationPayload,
+  getGeolocationPermissionState,
   requestBrowserGeolocation,
   reverseGeocodeCoords,
 } from './utils/geolocation';
@@ -130,10 +132,19 @@ export default function App() {
   const [isAdminVerified, setIsAdminVerified] = useState<boolean>(() => isAdminLoggedIn());
   const [isAdminAuthOpen, setIsAdminAuthOpen] = useState(false);
 
-  // Real GPS geolocation state (requested automatically on initial site load)
+  // Real GPS geolocation state (requested automatically on initial site load; silent if declined)
   const [userLocation, setUserLocation] = useState<OrderLocation | null>(null);
-  const [geoStatus, setGeoStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied'>('idle');
+  const [geoStatus, setGeoStatus] = useState<
+    'idle' | 'requesting' | 'granted' | 'denied' | 'unavailable'
+  >('idle');
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
+  const [geoDismissed, setGeoDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && sessionStorage.getItem('sultan_geo_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
@@ -167,7 +178,13 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  const refreshUserLocation = useCallback(async () => {
+  const refreshUserLocation = useCallback(async (isManualClick = false) => {
+    if (isManualClick) {
+      setGeoDismissed(false);
+      try {
+        sessionStorage.removeItem('sultan_geo_dismissed');
+      } catch {}
+    }
     setGeoStatus('requesting');
     setGeoNotice(null);
     const geoRes = await requestBrowserGeolocation(10000);
@@ -175,6 +192,10 @@ export default function App() {
       const baseLoc = createOrderLocationPayload(geoRes.lat, geoRes.lng, 'gps', geoRes.accuracy);
       setUserLocation(baseLoc);
       setGeoStatus('granted');
+      setGeoDismissed(false);
+      try {
+        sessionStorage.removeItem('sultan_geo_dismissed');
+      } catch {}
       const rev = await reverseGeocodeCoords(geoRes.lat, geoRes.lng);
       setUserLocation(
         createOrderLocationPayload(
@@ -185,22 +206,52 @@ export default function App() {
           rev.formattedAddress
         )
       );
-    } else {
+    } else if (geoRes.errorCode === 'permission_denied' || geoRes.errorCode === 'policy_blocked') {
       setGeoStatus('denied');
+      // If user refused on entry, drop it quietly ("ولو المستخدم رفض خلاص")
+      if (!isManualClick || geoRes.errorCode === 'permission_denied') {
+        setGeoDismissed(true);
+        try {
+          sessionStorage.setItem('sultan_geo_dismissed', '1');
+        } catch {}
+      } else {
+        setGeoNotice(geoRes.errorMessage || null);
+      }
+    } else {
+      setGeoStatus('unavailable');
       setGeoNotice(
         geoRes.errorMessage ||
-          'يرجى السماح بالوصول إلى موقعك الجغرافي لتسهيل التوصيل بدقة.'
+          'تعذر التقاط موقعك تلقائياً الآن، يمكنك إعادة المحاولة أو تحديد نقطتك على الخريطة عند الطلب.'
       );
     }
   }, []);
 
-  // Immediately prompt user for real browser GPS permission on initial page load
+  // Prompt user for real browser GPS permission on initial page load unless previously refused
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.location.pathname.startsWith('/delivery') || window.location.pathname.startsWith('/admin')) {
       return;
     }
-    void refreshUserLocation();
+    let cancelled = false;
+    (async () => {
+      const permState = await getGeolocationPermissionState();
+      if (cancelled) return;
+      if (permState === 'denied') {
+        setGeoStatus('denied');
+        setGeoDismissed(true);
+        try {
+          sessionStorage.setItem('sultan_geo_dismissed', '1');
+        } catch {}
+        return;
+      }
+      if (permState !== 'granted' && sessionStorage.getItem('sultan_geo_dismissed') === '1') {
+        return;
+      }
+      void refreshUserLocation(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [refreshUserLocation]);
 
   // Auth listener + Admin auto-verification for verified ADMIN_EMAIL
@@ -605,7 +656,10 @@ export default function App() {
         return;
       }
 
-      const resolvedImg = customImg || item.image || '/dishes/grill_chicken.webp';
+      const resolvedImg =
+        customImg ||
+        item.image ||
+        '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp';
       const initX = startX || (typeof window !== 'undefined' ? window.innerWidth / 2 : 200);
       const initY = startY || (typeof window !== 'undefined' ? window.innerHeight / 2 : 300);
 
@@ -845,8 +899,10 @@ export default function App() {
         onScrollToSection={scrollToSection}
       />
 
-      {/* 2. HERO SECTION (Strictly 3 Offer Banners) */}
+      {/* 2. HERO SECTION */}
       <HeroSection
+        settings={siteSettings}
+        categories={categories}
         onOrderNow={() => scrollToSection('products-section')}
         onExploreMenu={() => scrollToSection('categories-section')}
         onSelectOfferAction={(categoryId) => {
@@ -855,42 +911,61 @@ export default function App() {
         }}
       />
 
-      {/* Real GPS Geolocation Strip */}
-      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-4">
-        <div className="bg-[#16171B] border border-white/[0.08] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
-                userLocation
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
-                  : 'bg-[#D92B2B]/15 border-red-500/35 text-red-400'
-              }`}
-            >
-              <MapPin className="w-4 h-4" />
+      {/* Real GPS Geolocation Strip (Hidden cleanly if user declined) */}
+      {(userLocation || (geoStatus !== 'denied' && !geoDismissed)) && (
+        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-4">
+          <div className="bg-[#16171B] border border-white/[0.08] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                  userLocation
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
+                    : 'bg-[#D92B2B]/15 border-red-500/35 text-red-400'
+                }`}
+              >
+                <MapPin className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-white block truncate">
+                  {geoStatus === 'requesting'
+                    ? 'جاري تحديد موقعك الجغرافي الحقيقي للتوصيل السريع...'
+                    : userLocation?.formattedAddress
+                    ? `موقع التوصيل الحالي: ${userLocation.formattedAddress}`
+                    : userLocation
+                    ? `تم تحديد موقعك (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)})`
+                    : geoNotice || 'اسمح بتحديد موقعك الجغرافي لتوصيل أسرع وأدق'}
+                </span>
+              </div>
             </div>
-            <div className="min-w-0">
-              <span className="text-xs font-bold text-white block truncate">
-                {geoStatus === 'requesting'
-                  ? 'جاري تحديد موقعك الجغرافي الحقيقي للتوصيل السريع...'
-                  : userLocation?.formattedAddress
-                  ? `موقع التوصيل الحالي: ${userLocation.formattedAddress}`
-                  : userLocation
-                  ? `تم تحديد موقعك (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)})`
-                  : geoNotice || 'اسمح بتحديد موقعك الجغرافي لتوصيل أسرع وأدق'}
-              </span>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void refreshUserLocation(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#23252C] hover:bg-[#D92B2B] border border-white/10 text-xs font-bold text-white transition-colors cursor-pointer"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                <span>{userLocation ? 'تحديث موقعي GPS' : 'تحديد موقعي الآن'}</span>
+              </button>
+              {!userLocation && (
+                <button
+                  type="button"
+                  aria-label="إغلاق شريط الموقع"
+                  onClick={() => {
+                    setGeoDismissed(true);
+                    try {
+                      sessionStorage.setItem('sultan_geo_dismissed', '1');
+                    } catch {}
+                  }}
+                  className="w-7 h-7 rounded-lg bg-[#23252C] hover:bg-white/10 text-[#BDBDBD] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void refreshUserLocation()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#23252C] hover:bg-[#D92B2B] border border-white/10 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
-          >
-            <LocateFixed className="w-3.5 h-3.5" />
-            <span>{userLocation ? 'تحديث موقعي GPS' : 'تفعيل تحديد الموقع الآن'}</span>
-          </button>
         </div>
-      </div>
+      )}
 
       {/* 3. MAIN FOOD CATEGORIES */}
       <CategoryStrip

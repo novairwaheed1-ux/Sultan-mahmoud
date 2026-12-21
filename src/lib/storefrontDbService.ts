@@ -12,12 +12,14 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { OperationType, handleFirestoreError } from './dbService';
-import type { Category, Offer, SiteSettings } from '../types';
+import type { Category, HeroSlideConfig, Offer, SiteSettings } from '../types';
 import {
   ADMIN_EMAIL,
   DEFAULT_CATEGORIES,
+  DEFAULT_HERO_SLIDES,
   DEFAULT_OFFERS,
   DEFAULT_SITE_SETTINGS,
+  HERO_BANNERS_EPOCH,
 } from '../data/storeDefaults';
 
 function isFirestoreAdminSignedIn(): boolean {
@@ -49,12 +51,12 @@ function normalizeCategoriesFromFirestore(list: Category[]): Category[] {
 
       if (
         c.id === 'drinks' &&
-        (!c.image || c.image.includes('/dishes/drink_cola') || c.image.includes('/images/categories/'))
+        (!c.image || c.image.includes('drinks_category') || c.image.includes('/images/categories/'))
       ) {
         return {
           ...base,
-          image: def?.image || '/dishes/drinks_category.webp',
-          icon: def?.icon || '/dishes/drinks_category.webp',
+          image: def?.image || '/dishes/drink_cola.webp',
+          icon: def?.icon || '/dishes/drink_cola.webp',
         };
       }
       if (c.image && c.image.startsWith('/images/categories/') && def?.image) {
@@ -145,7 +147,7 @@ export async function saveCategoryToFirestore(category: Category): Promise<void>
         name: category.name.trim(),
         subtitle: (category.subtitle || '').trim(),
         image: category.image || '/assets/aistudio/Unknown-13_180cecda.webp',
-        icon: category.icon || '/dishes/grill_chicken.webp',
+        icon: category.icon || '/assets/aistudio/create-an-ultra-realistic-premium-commercial-food_68579205.webp',
         sortOrder: Number(category.sortOrder ?? 1),
         visible: category.visible !== false,
         discountPercent: Number(category.discountPercent ?? 0),
@@ -257,6 +259,27 @@ function normalizeLegacySiteSettings(raw: Partial<SiteSettings>): SiteSettings {
       ? DEFAULT_SITE_SETTINGS.contactPhone
       : merged.contactPhone;
 
+  const rawUpdatedAt = typeof (raw as any).updatedAt === 'string' ? (raw as any).updatedAt : '';
+  const isBeforeHeroEpoch = !rawUpdatedAt || rawUpdatedAt < HERO_BANNERS_EPOCH;
+  const rawSlides = Array.isArray(raw.heroSlides) ? raw.heroSlides : null;
+  const cleanSlides: HeroSlideConfig[] =
+    !isBeforeHeroEpoch && rawSlides && rawSlides.length > 0
+      ? rawSlides.slice(0, 5).map((sl, idx) => ({
+          id: typeof sl?.id === 'string' && sl.id.trim() ? sl.id.trim() : `hero-slide-${idx + 1}`,
+          image:
+            typeof sl?.image === 'string' && sl.image.trim()
+              ? sl.image.trim()
+              : DEFAULT_HERO_SLIDES[idx % DEFAULT_HERO_SLIDES.length].image,
+          badge: typeof sl?.badge === 'string' ? sl.badge.trim() : '',
+          headline: typeof sl?.headline === 'string' ? sl.headline.trim() : '',
+          subline: typeof sl?.subline === 'string' ? sl.subline.trim() : '',
+          targetCategoryId:
+            typeof sl?.targetCategoryId === 'string' && sl.targetCategoryId.trim()
+              ? sl.targetCategoryId.trim()
+              : null,
+        }))
+      : DEFAULT_HERO_SLIDES;
+
   return {
     ...merged,
     contactPhone: cleanContact,
@@ -267,6 +290,7 @@ function normalizeLegacySiteSettings(raw: Partial<SiteSettings>): SiteSettings {
       merged.heroOfferBadgeText && merged.heroOfferBadgeText.trim().length > 0
         ? merged.heroOfferBadgeText
         : DEFAULT_SITE_SETTINGS.heroOfferBadgeText,
+    heroSlides: cleanSlides,
     heroTitle:
       !merged.heroTitle ||
       merged.heroTitle.includes('البحرية') ||
@@ -331,11 +355,39 @@ export async function saveSiteSettingsToFirestore(
 ): Promise<void> {
   if (!isFirestoreAdminSignedIn()) return;
   const path = 'settings/site';
+  const normalizedSlides = (
+    Array.isArray(settings.heroSlides) && settings.heroSlides.length > 0
+      ? settings.heroSlides
+      : DEFAULT_HERO_SLIDES
+  )
+    .slice(0, 5)
+    .map((sl, idx) => ({
+      id: (sl.id || `hero-slide-${idx + 1}`).trim(),
+      image: (sl.image || DEFAULT_HERO_SLIDES[0].image).trim(),
+      badge: (sl.badge || '').trim().slice(0, 80),
+      headline: (sl.headline ?? '').trim().slice(0, 180),
+      subline: (sl.subline ?? '').trim().slice(0, 320),
+      targetCategoryId: sl.targetCategoryId ? String(sl.targetCategoryId).trim() : null,
+    }));
   try {
     await setDoc(
       doc(db, 'settings', 'site'),
       {
-        ...settings,
+        heroTitle: (settings.heroTitle || DEFAULT_SITE_SETTINGS.heroTitle).trim(),
+        heroSubtitle: (settings.heroSubtitle || '').trim(),
+        heroImage: (normalizedSlides[0]?.image || settings.heroImage || DEFAULT_SITE_SETTINGS.heroImage).trim(),
+        heroOfferEnabled: Boolean(settings.heroOfferEnabled),
+        heroOfferBadgeText: (settings.heroOfferBadgeText || DEFAULT_SITE_SETTINGS.heroOfferBadgeText).trim(),
+        heroSlides: normalizedSlides,
+        pickupTitle: (settings.pickupTitle || DEFAULT_SITE_SETTINGS.pickupTitle).trim(),
+        pickupDescription: (settings.pickupDescription || '').trim(),
+        pickupTimeEstimate: (settings.pickupTimeEstimate || '').trim(),
+        contactPhone: (settings.contactPhone || DEFAULT_SITE_SETTINGS.contactPhone).trim(),
+        secondaryPhone: (settings.secondaryPhone || '').trim(),
+        whatsappPhone: (settings.whatsappPhone || DEFAULT_SITE_SETTINGS.whatsappPhone).trim(),
+        address: (settings.address || DEFAULT_SITE_SETTINGS.address).trim(),
+        workingHours: (settings.workingHours || '').trim(),
+        footerAbout: (settings.footerAbout || '').trim(),
         updatedAt: new Date().toISOString(),
       },
       { merge: true }
